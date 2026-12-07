@@ -42,3 +42,28 @@ GitHub Actions also builds a debug APK on pushes and manual workflow dispatch; d
 - Keep the app in the foreground for reliable real-time audio. Background WebView microphone operation is not guaranteed.
 - HTTP may work for viewing the UI, but remote microphone capture requires HTTPS.
 - No original backend endpoint or WebSocket protocol has been modified.
+
+
+## Native Android real-time audio path
+
+The Android app now includes a native Kotlin audio client in:
+
+- `audio/NativeAudioEngine.kt` — PCM16 native capture/playback primitives.
+- `audio/NativeRealtimeVoiceClient.kt` — Android AudioRecord/AudioTrack + OkHttp WebSocket transport.
+- The connection screen includes **NATIVE REAL-TIME VOICE** to open the native audio test screen.
+
+The native client implements the original backend protocol from `backend/routers/websocket.py` and `backend/services/audio_processor.py`:
+
+1. Connect to `/ws/audio` using WebSocket (HTTPS server URLs become WSS).
+2. Send initial JSON config with `sample_rate=48000` and `chunk_size=4096`.
+3. Send binary frames: little-endian uint32 sequence, little-endian uint32 reserved field, then float32 little-endian mono PCM samples.
+4. Receive the same binary frame format, convert returned float32 samples to Android PCM16, and play through AudioTrack.
+5. Receive JSON status messages from the backend.
+
+### Native mode requirements and current limitations
+
+- The Python OpenVoiceChanger backend must be running and reachable from the phone. A model must be loaded on the backend for AI voice conversion; without a model, the backend may return its DSP path / passthrough processing.
+- For a remote server, use HTTPS/WSS with a valid TLS certificate. Plain HTTP/WS may be used only on a trusted local network; Android cleartext policy and network security settings may need to be adjusted on the device.
+- Grant the Android microphone permission when prompted.
+- Native real-time audio is currently foreground-only. Keep the app open while testing.
+- The native client is an initial integration and needs device/server latency, audio-route, and long-duration testing. It does not run the RVC AI model on the phone; inference stays on the Python backend.
