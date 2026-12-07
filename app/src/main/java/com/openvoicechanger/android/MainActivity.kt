@@ -294,7 +294,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun saveBlob(fileName: String, mimeType: String, base64Data: String) {
             runCatching {
-                val safeName = fileName.substringAfterLast('/').substringAfterLast('\\\\')
+                val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
                     .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voice-output.wav" }
                 val bytes = Base64.decode(base64Data, Base64.DEFAULT)
                 if (Build.VERSION.SDK_INT >= 29) {
