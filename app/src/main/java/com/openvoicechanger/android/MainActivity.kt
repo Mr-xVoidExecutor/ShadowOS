@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val KEY_URL = "backend_url"
-        private const val DOWNLOAD_BRIDGE_SCRIPT = """
+        private val DOWNLOAD_BRIDGE_SCRIPT = """
             (function() {
               if (window.__ovcAndroidDownloadBridge) return;
               window.__ovcAndroidDownloadBridge = true;
