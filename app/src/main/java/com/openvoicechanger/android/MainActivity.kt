@@ -1,490 +1,230 @@
 package com.openvoicechanger.android
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.app.Activity
-import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
-import android.content.ContentValues
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.os.Build
-import android.os.Environment
-import android.view.Gravity
-import android.view.View
-import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
-import android.webkit.PermissionRequest
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import android.widget.Toast
-import android.util.Base64
-import android.provider.MediaStore
-import java.io.File
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.openvoicechanger.android.audio.NativeRealtimeVoiceClient
+import org.json.JSONObject
 
-class MainActivity : AppCompatActivity() {
-    private lateinit var root: FrameLayout
-    private lateinit var web: WebView
-    private lateinit var progress: ProgressBar
-    private lateinit var message: TextView
-    private var pendingPermission: PermissionRequest? = null
-    private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private var nativeVoiceClient: NativeRealtimeVoiceClient? = null
-    private var nativeStatusView: TextView? = null
-    private var nativeStartButton: Button? = null
-    private var pendingNativeUrl: String? = null
-    private val prefs by lazy { getSharedPreferences("ovc_client", MODE_PRIVATE) }
+private val BG = Color(0xFF07131B)
+private val PANEL = Color(0xCC102B38)
+private val CYAN = Color(0xFF23C4F8)
+private val MUTED = Color(0xFF91AAB6)
+private val MINT = Color(0xFF4DE0B5)
 
-    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val request = pendingPermission
-        pendingPermission = null
-        if (granted && request != null &&
-            request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
-            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-        } else request?.deny()
-    }
-
-    private val askNativeMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val url = pendingNativeUrl
-        pendingNativeUrl = null
-        if (granted && url != null) startNativeVoice(url) else nativeStatusView?.text = "Microphone permission denied"
-    }
-
-    private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val callback = fileCallback
-        fileCallback = null
-        if (callback != null) {
-            val data = result.data
-            val uris = if (result.resultCode == Activity.RESULT_OK) {
-                when {
-                    data?.clipData != null -> Array(data.clipData!!.itemCount) { data.clipData!!.getItemAt(it).uri }
-                    data?.data != null -> arrayOf(data.data!!)
-                    else -> emptyArray()
-                }
-            } else emptyArray()
-            callback.onReceiveValue(uris)
-        }
-    }
-
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(9, 9, 15)
-        window.navigationBarColor = Color.rgb(9, 9, 15)
-        root = FrameLayout(this)
-        setContentView(root)
-        val saved = prefs.getString(KEY_URL, null)
-        if (saved.isNullOrBlank()) showConnect() else openStudio(saved)
+        window.statusBarColor = android.graphics.Color.rgb(7,19,27)
+        window.navigationBarColor = android.graphics.Color.rgb(7,19,27)
+        setContent { ShadowOSApp() }
+    }
+}
+
+@Composable
+private fun ShadowOSApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("shadowos", Context.MODE_PRIVATE) }
+    var tab by remember { mutableStateOf("Home") }
+    var section by remember { mutableStateOf("Effects") }
+    var url by remember { mutableStateOf(prefs.getString("server_url", "") ?: "") }
+    var status by remember { mutableStateOf("Disconnected") }
+    var activeModel by remember { mutableStateOf("No model selected") }
+    var latency by remember { mutableStateOf("--") }
+    var level by remember { mutableFloatStateOf(0f) }
+    var pitch by remember { mutableFloatStateOf(0f) }
+    var formant by remember { mutableFloatStateOf(0f) }
+    var index by remember { mutableFloatStateOf(.75f) }
+    var filter by remember { mutableFloatStateOf(3f) }
+    var rms by remember { mutableFloatStateOf(.25f) }
+    var protect by remember { mutableFloatStateOf(.33f) }
+    var f0 by remember { mutableStateOf("pm") }
+    var bypass by remember { mutableStateOf(false) }
+    var gate by remember { mutableStateOf(true) }
+    var reverb by remember { mutableStateOf(false) }
+    var echo by remember { mutableStateOf(false) }
+    var robot by remember { mutableStateOf(false) }
+    var compressor by remember { mutableStateOf(false) }
+    var saver by remember { mutableStateOf(true) }
+    var silence by remember { mutableFloatStateOf(-52f) }
+    var rate by remember { mutableStateOf("40000") }
+    var chunk by remember { mutableStateOf("4096") }
+    var picked by remember { mutableStateOf<Uri?>(null) }
+    var presets by remember { mutableStateOf(listOf("Natural","Deep Voice","Bright","Radio","Character")) }
+    var preset by remember { mutableStateOf("Natural") }
+    var presetName by remember { mutableStateOf("") }
+    var showSave by remember { mutableStateOf(false) }
+    var client by remember { mutableStateOf<NativeRealtimeVoiceClient?>(null) }
+    var pending by remember { mutableStateOf(false) }
+
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok && pending) {
+            pending = false
+            connectNative(context,url,rate.toIntOrNull() ?: 40000,chunk.toIntOrNull() ?: 4096,{client=it},{status=it},{status=it},{activeModel=it},{latency=it},{level=it})
+        } else { pending=false; status="Microphone permission denied" }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked=it }
+
+    fun start() {
+        if (url.isBlank()) { tab="More"; section="Settings"; status="Enter backend URL first"; return }
+        if (ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED) {
+            connectNative(context,url,rate.toIntOrNull() ?: 40000,chunk.toIntOrNull() ?: 4096,{client=it},{status=it},{status=it},{activeModel=it},{latency=it},{level=it})
+        } else { pending=true; mic.launch(Manifest.permission.RECORD_AUDIO) }
+    }
+    fun apply() {
+        client?.sendSettings(JSONObject().put("pitch_shift",pitch.toDouble()).put("formant_shift",formant.toDouble())
+            .put("f0_method",f0).put("index_rate",index.toDouble()).put("filter_radius",filter.toInt())
+            .put("rms_mix_rate",rms.toDouble()).put("protect",protect.toDouble()).put("bypass",bypass)
+            .put("silence_saver",saver).put("silence_threshold_db",silence.toDouble())
+            .put("effects",JSONObject().put("noise_gate",gate).put("reverb",reverb).put("echo",echo).put("robot",robot).put("compressor",compressor)))
+        status=if(client!=null) "Settings sent" else "Saved locally • connect to apply"
     }
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    private fun showConnect() {
-        root.removeAllViews()
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(28), dp(24), dp(28))
-            setBackgroundColor(Color.rgb(9, 9, 15))
-        }
-        val title = TextView(this).apply {
-            text = "OpenVoiceChanger"
-            textSize = 28f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        val description = TextView(this).apply {
-            text = "Connect to your OpenVoiceChanger server to use the original studio, AI models and real-time voice conversion."
-            textSize = 15f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, dp(12), 0, dp(22))
-        }
-        val input = EditText(this).apply {
-            hint = "https://your-server.example.com"
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundColor(Color.rgb(31, 31, 43))
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            setText(prefs.getString(KEY_URL, ""))
-        }
-        val help = TextView(this).apply {
-            text = "Enter the URL that serves the original OpenVoiceChanger web studio. HTTPS is required for microphone access on remote servers."
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, dp(12), 0, dp(12))
-        }
-        val error = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.rgb(255, 130, 130))
-        }
-        val connect = Button(this).apply {
-            text = "CONNECT"
-            setOnClickListener {
-                val url = normalizeUrl(input.text.toString())
-                if (url == null) error.text = "Enter a valid http:// or https:// server URL."
-                else {
-                    prefs.edit().putString(KEY_URL, url).apply()
-                    openStudio(url)
+    MaterialTheme(colorScheme=darkColorScheme(primary=CYAN,secondary=MINT,background=BG,surface=Color(0xFF0B202B),onPrimary=BG)) {
+        Scaffold(containerColor=BG,bottomBar={
+            NavigationBar(containerColor=Color(0xFF091B25)) {
+                listOf("Home","Voice","Models","More").forEach { t ->
+                    val ic=when(t){"Home"->Icons.Filled.Dashboard;"Voice"->Icons.Filled.GraphicEq;"Models"->Icons.Filled.RecordVoiceOver;else->Icons.Filled.Tune}
+                    NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(ic,null)},label={Text(t)})
+                }
+            }
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad)) {
+                Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF0D2937),BG))).padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Icon(Icons.Filled.GraphicEq,null,tint=CYAN,modifier=Modifier.size(34.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)){Text("ShadowOS",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("NATIVE VOICE CONTROL",style=MaterialTheme.typography.labelSmall,color=CYAN)}
+                    Text(status.take(15),color=if(status.contains("connected",true)) MINT else MUTED,style=MaterialTheme.typography.labelSmall)
+                }
+                when(tab) {
+                    "Home" -> HomeUI(activeModel,status,latency,{tab="Voice"},{tab="Models"},{tab="More";section="Effects"},{tab="More";section=it})
+                    "Voice" -> VoiceUI(url,{url=it;prefs.edit().putString("server_url",it).apply()},status,activeModel,latency,level,pitch,{pitch=it},formant,{formant=it},f0,{f0=it},bypass,{bypass=it},::start,{client?.disconnect();client=null;status="Disconnected"},::apply,{tab="More";section="Settings"})
+                    "Models" -> ModelsUI(activeModel,{openStudio(context,url)})
+                    else -> MoreUI(section,{section=it},index,{index=it},filter,{filter=it},rms,{rms=it},protect,{protect=it},gate,{gate=it},reverb,{reverb=it},echo,{echo=it},robot,{robot=it},compressor,{compressor=it},saver,{saver=it},silence,{silence=it},rate,{rate=it},chunk,{chunk=it},picked,{picker.launch(arrayOf("audio/*"))},presets,preset,{preset=it},showSave,{showSave=it},presetName,{presetName=it},::apply,{if(presetName.isNotBlank()){presets=presets+presetName.trim();preset=presetName.trim();presetName="";showSave=false}},{openStudio(context,url)})
                 }
             }
         }
-        page.addView(title)
-        page.addView(description)
-        page.addView(input, LinearLayout.LayoutParams(-1, dp(54)))
-        page.addView(help)
-        page.addView(error)
-        page.addView(connect, LinearLayout.LayoutParams(-1, dp(52)))
-        val nativeButton = Button(this).apply {
-            text = "NATIVE REAL-TIME VOICE"
-            setOnClickListener { openNativeVoice(prefs.getString(KEY_URL, "") ?: "") }
-        }
-        page.addView(nativeButton, LinearLayout.LayoutParams(-1, dp(52)))
-        root.addView(page)
     }
+}
 
-    private fun openNativeVoice(initialUrl: String) {
-        root.removeAllViews()
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(22))
-            setBackgroundColor(Color.rgb(9, 9, 15))
-        }
-        val title = TextView(this).apply {
-            text = "Native Real-time Voice"
-            textSize = 25f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        val info = TextView(this).apply {
-            text = "Android microphone → native WebSocket → OpenVoiceChanger AI server → Android speaker"
-            textSize = 14f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, dp(12), 0, dp(20))
-        }
-        val url = EditText(this).apply {
-            hint = "https://your-server.example.com"
-            setSingleLine(true)
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            setBackgroundColor(Color.rgb(31, 31, 43))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            setText(initialUrl)
-        }
-        nativeStatusView = TextView(this).apply {
-            text = "Disconnected"
-            textSize = 14f
-            setTextColor(Color.rgb(190, 190, 210))
-            setPadding(0, dp(20), 0, dp(20))
-        }
-        nativeStartButton = Button(this).apply {
-            text = "START NATIVE AUDIO"
-            setOnClickListener {
-                val server = normalizeUrl(url.text.toString())
-                if (server == null) {
-                    nativeStatusView?.text = "Enter a valid server URL"
-                } else {
-                    prefs.edit().putString(KEY_URL, server).apply()
-                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        startNativeVoice(server)
-                    } else {
-                        pendingNativeUrl = server
-                        askNativeMic.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }
+@Composable private fun HomeUI(model:String,status:String,latency:String,live:()->Unit,models:()->Unit,more:()->Unit,open:(String)->Unit) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        item { Panel {
+            Text("VOICE COMMAND CENTER",color=CYAN,style=MaterialTheme.typography.labelSmall)
+            Text("Your voice.\nYour identity.",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
+            Text("Native microphone streaming with AI voice conversion.",color=MUTED)
+            Spacer(Modifier.height(12.dp))
+            Button(live,Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=CYAN,contentColor=BG)){Icon(Icons.Filled.Mic,null);Text("OPEN LIVE VOICE STUDIO")}
+        } }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Metric("CONNECTION",status,Modifier.weight(1f));Metric("LATENCY",if(latency=="--") "--" else latency+" ms",Modifier.weight(1f))} }
+        item { Panel { Section("ACTIVE VOICE MODEL","MANAGE",models);Text(model,fontWeight=FontWeight.Bold);Text("Server-reported active model",color=MUTED) } }
+        item { Text("SHADOWOS MODULES",color=CYAN,fontWeight=FontWeight.Bold) }
+        item { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            listOf("Effects","Presets","Converter","Recordings","Monitor","Settings").chunked(2).forEach { row ->
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { row.forEach { name ->
+                    Panel(Modifier.weight(1f).clickable { open(name) }) { Icon(Icons.Filled.GraphicEq,null,tint=CYAN);Text(name,fontWeight=FontWeight.SemiBold);Text("Open module",color=MUTED,style=MaterialTheme.typography.labelSmall) }
+                } }
             }
-        }
-        val stop = Button(this).apply {
-            text = "STOP AUDIO"
-            setOnClickListener {
-                nativeVoiceClient?.disconnect()
-                nativeVoiceClient = null
-                nativeStatusView?.text = "Disconnected"
-                nativeStartButton?.isEnabled = true
-            }
-        }
-        val webButton = Button(this).apply {
-            text = "OPEN ORIGINAL STUDIO"
-            setOnClickListener { openStudio(normalizeUrl(url.text.toString()) ?: initialUrl) }
-        }
-        page.addView(title)
-        page.addView(info)
-        page.addView(url, LinearLayout.LayoutParams(-1, dp(54)))
-        page.addView(nativeStatusView)
-        page.addView(nativeStartButton, LinearLayout.LayoutParams(-1, dp(52)))
-        page.addView(stop, LinearLayout.LayoutParams(-1, dp(52)))
-        page.addView(webButton, LinearLayout.LayoutParams(-1, dp(52)))
-        root.addView(page)
+        } }
     }
+}
 
-    private fun startNativeVoice(server: String) {
-        nativeVoiceClient?.disconnect()
-        nativeStatusView?.text = "Connecting to native audio WebSocket…"
-        nativeStartButton?.isEnabled = false
-        nativeVoiceClient = NativeRealtimeVoiceClient(server, listener = object : NativeRealtimeVoiceClient.Listener {
-            override fun onState(state: String) {
-                runOnUiThread {
-                    nativeStatusView?.text = "Native audio: $state"
-                    nativeStartButton?.isEnabled = state == "disconnected" || state == "error"
-                }
-            }
-            override fun onError(message: String, cause: Throwable?) {
-                runOnUiThread { nativeStatusView?.text = message }
-            }
-            override fun onServerStatus(status: org.json.JSONObject) {
-                runOnUiThread {
-                    val model = status.optString("active_model", "No model selected")
-                    val mode = status.optString("mode", "unknown")
-                    nativeStatusView?.text = "Connected • $mode • $model"
-                }
-            }
-            override fun onLatency(serverMs: Float) {
-                runOnUiThread {
-                    val previous = nativeStatusView?.text?.toString()?.substringBefore(" • server") ?: "Native audio: connected"
-                    nativeStatusView?.text = "$previous • server ${serverMs}ms"
-                }
-            }
-        })
-        nativeVoiceClient?.connect()
+@Composable private fun VoiceUI(url:String,onUrl:(String)->Unit,status:String,model:String,latency:String,level:Float,pitch:Float,onPitch:(Float)->Unit,formant:Float,onFormant:(Float)->Unit,f0:String,onF0:(String)->Unit,bypass:Boolean,onBypass:(Boolean)->Unit,start:()->Unit,stop:()->Unit,apply:()->Unit,settings:()->Unit) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        item { Heading("Live Voice Studio","REAL-TIME NATIVE AUDIO") }
+        item { Panel { Section("BACKEND CONNECTION","SETTINGS",settings);OutlinedTextField(url,onUrl,Modifier.fillMaxWidth(),label={Text("Backend URL")},placeholder={Text("https://your-server.example.com")},singleLine=true);Text("Microphone → Native WebSocket → AI server → Speaker",color=MUTED) } }
+        item { Panel {
+            Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("LIVE ENGINE",color=CYAN);Text(status,fontWeight=FontWeight.Bold);Text(model,color=MUTED)};Column(horizontalAlignment=Alignment.End){Text(if(latency=="--") "--" else latency+" ms",color=MINT,style=MaterialTheme.typography.titleLarge);Text("LATENCY",color=MUTED)}}
+            Spacer(Modifier.height(12.dp));Text("MICROPHONE INPUT",color=MUTED);LinearProgressIndicator(progress={level.coerceIn(0f,1f)},Modifier.fillMaxWidth().height(8.dp),color=MINT)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button(start,Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=CYAN,contentColor=BG)){Text("START")};OutlinedButton(stop,Modifier.weight(1f)){Text("STOP")}}
+        } }
+        item { Panel {
+            Section("VOICE TRANSFORM","APPLY",apply)
+            SliderControl("Pitch shift",pitch,-12f,12f,onPitch,pitch.toInt().toString()+" st")
+            SliderControl("Formant shift",formant,-6f,6f,onFormant,formant.toString())
+            var expanded by remember{mutableStateOf(false)}
+            Box { OutlinedButton({expanded=true}){Text("F0 method: "+f0);Icon(Icons.Filled.ArrowDropDown,null)};DropdownMenu(expanded,{expanded=false}){listOf("pm","harvest","crepe","rmvpe").forEach{DropdownMenuItem(text={Text(it.uppercase())},onClick={onF0(it);expanded=false})}} }
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Bypass conversion",Modifier.weight(1f));Switch(bypass,onBypass)}
+            Button(apply,Modifier.fillMaxWidth()){Text("APPLY VOICE SETTINGS")}
+        } }
     }
+}
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun openStudio(baseUrl: String) {
-        root.removeAllViews()
-        web = WebView(this)
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-        }
-        message = TextView(this).apply {
-            text = "Loading OpenVoiceChanger…"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(24, 24, 34))
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            visibility = View.GONE
-        }
-
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = false
-            allowContentAccess = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
-            userAgentString = "$userAgentString OpenVoiceChangerAndroid/1.0"
-        }
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
-        web.addJavascriptInterface(BlobDownloadBridge(), "OVCAndroid")
-
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val target = request.url
-                val base = Uri.parse(baseUrl)
-                if (target.scheme == base.scheme && target.host == base.host && target.port == base.port) return false
-                if (target.scheme == "https" || target.scheme == "http") {
-                    startActivity(Intent(Intent.ACTION_VIEW, target))
-                }
-                return true
-            }
-
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                progress.visibility = View.VISIBLE
-                message.visibility = View.GONE
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                progress.visibility = View.GONE
-                view.evaluateJavascript(DOWNLOAD_BRIDGE_SCRIPT, null)
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) {
-                    message.text = "Cannot load the studio. Check the server URL, network and frontend build. Use SERVER to change the URL."
-                    message.visibility = View.VISIBLE
-                }
-            }
-        }
-
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    if (!request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
-                        request.deny()
-                    } else if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                    } else {
-                        pendingPermission = request
-                        askMic.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                }
-            }
-
-            override fun onShowFileChooser(
-                webView: WebView?,
-                callback: ValueCallback<Array<Uri>>?,
-                params: FileChooserParams?
-            ): Boolean {
-                fileCallback?.onReceiveValue(null)
-                fileCallback = callback
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/octet-stream"))
-                }
-                pickFile.launch(intent)
-                return true
-            }
-        }
-
-        web.setDownloadListener { url, userAgent, _, mimeType, _ ->
-            runCatching {
-                val request = DownloadManager.Request(Uri.parse(url))
-                    .setMimeType(mimeType)
-                    .addRequestHeader("User-Agent", userAgent)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "OpenVoiceChanger-output.wav")
-                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                Toast.makeText(this, "Download started", Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(this, "Download failed: ${it.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val toolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, dp(6), 0)
-            setBackgroundColor(Color.rgb(17, 17, 26))
-        }
-        val brand = TextView(this).apply {
-            text = "OpenVoiceChanger"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        val spacer = View(this)
-        val server = Button(this).apply {
-            text = "SERVER"
-            textSize = 10f
-            setOnClickListener { showConnect() }
-        }
-        val reload = Button(this).apply {
-            text = "RELOAD"
-            textSize = 10f
-            setOnClickListener { web.reload() }
-        }
-        toolbar.addView(brand)
-        toolbar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
-        toolbar.addView(server)
-        toolbar.addView(reload)
-        page.addView(toolbar, LinearLayout.LayoutParams(-1, dp(48)))
-
-        val webFrame = FrameLayout(this)
-        webFrame.addView(web, FrameLayout.LayoutParams(-1, -1))
-        webFrame.addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.TOP))
-        webFrame.addView(message, FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM))
-        page.addView(webFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(page)
-        web.loadUrl(baseUrl)
+@Composable private fun ModelsUI(active:String,studio:()->Unit) {
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        item { Heading("Voice Models","MODEL LIBRARY") }
+        item { Panel { Text("ACTIVE SERVER MODEL",color=CYAN);Text(active,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("Model inventory is supplied by the connected backend.",color=MUTED) } }
+        items(listOf("Model Manager","Upload Checkpoint","Activate Model","Delete Model")){name->Panel(Modifier.clickable{studio()}){Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.RecordVoiceOver,null,tint=CYAN);Spacer(Modifier.width(10.dp));Text(name,Modifier.weight(1f));Icon(Icons.Filled.ChevronRight,null,tint=MUTED)}}}
+        item { Button(studio,Modifier.fillMaxWidth()){Text("OPEN SERVER MODEL MANAGER")} }
     }
+}
 
-    inner class BlobDownloadBridge {
-        @JavascriptInterface
-        fun saveBlob(fileName: String, mimeType: String, base64Data: String) {
-            runCatching {
-                val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
-                    .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voice-output.wav" }
-                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "audio/wav" })
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OpenVoiceChanger")
-                        put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: error("Could not create download file")
-                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: error("Could not write download file")
-                    values.clear()
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    contentResolver.update(uri, values, null, null)
-                } else {
-                    val directory = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "OpenVoiceChanger")
-                    directory.mkdirs()
-                    File(directory, safeName).writeBytes(bytes)
-                }
-                runOnUiThread { Toast.makeText(this@MainActivity, "Saved to Downloads/OpenVoiceChanger", Toast.LENGTH_LONG).show() }
-            }.onFailure {
-                runOnUiThread { Toast.makeText(this@MainActivity, "Audio save failed: ${it.message}", Toast.LENGTH_LONG).show() }
+@Composable private fun MoreUI(section:String,setSection:(String)->Unit,index:Float,onIndex:(Float)->Unit,filter:Float,onFilter:(Float)->Unit,rms:Float,onRms:(Float)->Unit,protect:Float,onProtect:(Float)->Unit,gate:Boolean,onGate:(Boolean)->Unit,reverb:Boolean,onReverb:(Boolean)->Unit,echo:Boolean,onEcho:(Boolean)->Unit,robot:Boolean,onRobot:(Boolean)->Unit,compressor:Boolean,onCompressor:(Boolean)->Unit,saver:Boolean,onSaver:(Boolean)->Unit,silence:Float,onSilence:(Float)->Unit,rate:String,onRate:(String)->Unit,chunk:String,onChunk:(String)->Unit,audio:Uri?,pick:()->Unit,presets:List<String>,preset:String,onPreset:(String)->Unit,showSave:Boolean,onShowSave:(Boolean)->Unit,presetName:String,onPresetName:(String)->Unit,apply:()->Unit,save:()->Unit,studio:()->Unit) {
+    val tabs=listOf("Effects","Presets","Converter","Recordings","Monitor","Settings","Runtime")
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        item { Heading("Control Modules","SHADOWOS WORKSPACE") }
+        item { Column(verticalArrangement=Arrangement.spacedBy(4.dp)){tabs.chunked(4).forEach{row->Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){row.forEach{FilterChip(section==it,{setSection(it)},label={Text(it)})}}}} }
+        when(section) {
+            "Effects" -> {
+                item { Panel { Section("DSP EFFECTS RACK","APPLY",apply);ToggleRow("Noise Gate",gate,onGate);ToggleRow("Reverb",reverb,onReverb);ToggleRow("Echo",echo,onEcho);ToggleRow("Robot",robot,onRobot);ToggleRow("Compressor",compressor,onCompressor) } }
+                item { Panel { Section("RVC PARAMETERS","APPLY",apply);SliderControl("Index rate",index,0f,1f,onIndex,index.toString());SliderControl("Filter radius",filter,0f,7f,onFilter,filter.toInt().toString());SliderControl("RMS mix rate",rms,0f,1f,onRms,rms.toString());SliderControl("Protect",protect,0f,.5f,onProtect,protect.toString());Button(apply,Modifier.fillMaxWidth()){Text("APPLY EFFECTS")} } }
             }
+            "Presets" -> {
+                item { Panel { Section("VOICE PRESETS","SAVE CURRENT",{onShowSave(true)});presets.forEach{Row(Modifier.fillMaxWidth().clickable{onPreset(it)}.padding(8.dp)){Text(it,Modifier.weight(1f));if(preset==it)Text("ACTIVE",color=MINT)}} } }
+                item { Button(apply,Modifier.fillMaxWidth()){Text("APPLY SELECTED PRESET")} }
+            }
+            "Converter" -> item { Panel { Section("AUDIO FILE CONVERTER","PICK AUDIO",pick);Text(audio?.lastPathSegment ?: "No file selected",color=MUTED);Button(pick,Modifier.fillMaxWidth()){Text("SELECT AUDIO FILE")};Text("File conversion and export are performed by the backend studio.",color=MUTED);OutlinedButton(studio,Modifier.fillMaxWidth()){Text("OPEN CONVERTER")} } }
+            "Recordings" -> item { Panel { Section("RECORDING LIBRARY","OPEN STUDIO",studio);Text("Recorded takes, playback and WAV export are managed by the server studio.",color=MUTED);OutlinedButton(studio,Modifier.fillMaxWidth()){Text("OPEN RECORDING LIBRARY")} } }
+            "Monitor" -> item { Panel { Section("AUDIO MONITOR","LIVE VOICE",{setSection("Effects")});Text("Input meter and server latency are available on the Live Voice screen.",color=MUTED);Text("Input • Output • Round trip • Model time • DSP time • Transport",color=CYAN) } }
+            "Runtime" -> item { Panel { Section("RUNTIME & UPDATES","OPEN STUDIO",studio);Text("Runtime readiness, CPU/GPU providers, RVC setup, HuBERT/RMVPE and server updates are controlled by the backend.",color=MUTED);Button(studio,Modifier.fillMaxWidth()){Text("OPEN RUNTIME & UPDATE CENTER")} } }
+            else -> item { Panel { Section("SERVER & STREAM SETTINGS","SAVE",apply);OutlinedTextField(rate,onRate,Modifier.fillMaxWidth(),label={Text("Sample rate (Hz)")},singleLine=true);OutlinedTextField(chunk,onChunk,Modifier.fillMaxWidth(),label={Text("Chunk size")},singleLine=true);ToggleRow("Silence Saver",saver,onSaver);SliderControl("Silence threshold",silence,-80f,-20f,onSilence,silence.toInt().toString()+" dB");Button(apply,Modifier.fillMaxWidth()){Text("SAVE STREAM SETTINGS")};Text("Set backend URL on Live Voice screen.",color=MUTED) } }
         }
     }
+    if(showSave) AlertDialog(onDismissRequest={onShowSave(false)},title={Text("Save voice preset")},text={OutlinedTextField(presetName,onPresetName,label={Text("Preset name")})},confirmButton={TextButton(onClick=save){Text("SAVE")}},dismissButton={TextButton(onClick={onShowSave(false)}){Text("CANCEL")}},containerColor=Color(0xFF0B202B))
+}
 
-    private fun normalizeUrl(raw: String): String? {
-        val value = raw.trim().trimEnd('/')
-        val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
-        if ((uri.scheme != "http" && uri.scheme != "https") || uri.host.isNullOrBlank()) return null
-        if (uri.userInfo != null || uri.query != null || uri.fragment != null) return null
-        return value
-    }
-
-    override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
-    }
-
-    override fun onDestroy() {
-        if (::web.isInitialized) {
-            web.stopLoading()
-            web.destroy()
-        }
-        super.onDestroy()
-    }
-
-    companion object {
-        private const val KEY_URL = "backend_url"
-        private val DOWNLOAD_BRIDGE_SCRIPT = """
-            (function() {
-              if (window.__ovcAndroidDownloadBridge) return;
-              window.__ovcAndroidDownloadBridge = true;
-              document.addEventListener('click', function(event) {
-                var anchor = event.target.closest && event.target.closest('a[download]');
-                if (!anchor || !anchor.href || !anchor.href.startsWith('blob:')) return;
-                event.preventDefault();
-                var name = anchor.getAttribute('download') || 'voice-output.wav';
-                fetch(anchor.href).then(function(response) { return response.blob(); }).then(function(blob) {
-                  var reader = new FileReader();
-                  reader.onloadend = function() {
-                    var data = String(reader.result).split(',')[1] || '';
-                    window.OVCAndroid.saveBlob(name, blob.type || 'audio/wav', data);
-                  };
-                  reader.readAsDataURL(blob);
-                });
-              }, true);
-            })();
-        """.trimIndent()
-    }
+@Composable private fun Panel(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){Surface(modifier.fillMaxWidth().border(1.dp,Color(0x4423C4F8),RoundedCornerShape(20.dp)),color=PANEL,shape=RoundedCornerShape(20.dp)){Column(Modifier.padding(15.dp),content=content)}}
+@Composable private fun Heading(title:String,kicker:String){Column{Text(kicker,color=CYAN,style=MaterialTheme.typography.labelSmall,fontWeight=FontWeight.Bold);Text(title,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}}
+@Composable private fun Section(title:String,action:String?=null,onAction:()->Unit={}){Row(verticalAlignment=Alignment.CenterVertically){Text(title,color=Color(0xFF9ADFF5),Modifier.weight(1f),fontWeight=FontWeight.Bold);if(action!=null)TextButton(onAction){Text(action,color=CYAN)}}}
+@Composable private fun Metric(label:String,value:String,modifier:Modifier=Modifier){Panel(modifier){Text(label,color=CYAN,style=MaterialTheme.typography.labelSmall);Text(value,fontWeight=FontWeight.Bold)}}
+@Composable private fun ToggleRow(title:String,value:Boolean,onChange:(Boolean)->Unit){Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f));Switch(value,onChange)}}
+@Composable private fun SliderControl(label:String,value:Float,min:Float,max:Float,onChange:(Float)->Unit,readout:String){Column{Row{Text(label,Modifier.weight(1f));Text(readout,color=CYAN,style=MaterialTheme.typography.labelSmall)};Slider(value.coerceIn(min,max),onChange,valueRange=min..max,colors=SliderDefaults.colors(thumbColor=CYAN,activeTrackColor=CYAN))}}
+private fun openStudio(context:Context,url:String){if(url.isNotBlank())runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url.trim().trimEnd('/'))))}}
+private fun connectNative(context:Context,url:String,rate:Int,chunk:Int,onClient:(NativeRealtimeVoiceClient)->Unit,onState:(String)->Unit,onError:(String)->Unit,onModel:(String)->Unit,onLatency:(String)->Unit,onLevel:(Float)->Unit){
+    val base=url.trim().trimEnd('/')
+    if(!base.startsWith("https://")&&!base.startsWith("http://")){onError("Enter a valid http:// or https:// URL");return}
+    val c=NativeRealtimeVoiceClient(base,sampleRate=rate,chunkSize=chunk,listener=object:NativeRealtimeVoiceClient.Listener{
+        override fun onState(state:String){(context as? ComponentActivity)?.runOnUiThread{onState(state.replaceFirstChar{it.uppercase()})}}
+        override fun onError(message:String,cause:Throwable?){(context as? ComponentActivity)?.runOnUiThread{onError(message)}}
+        override fun onServerStatus(status:JSONObject){(context as? ComponentActivity)?.runOnUiThread{onModel(status.optString("active_model","No model selected"))}}
+        override fun onLatency(serverMs:Float){(context as? ComponentActivity)?.runOnUiThread{onLatency(serverMs.toInt().toString())}}
+        override fun onInputLevel(rms:Float){(context as? ComponentActivity)?.runOnUiThread{onLevel((rms*4f).coerceIn(0f,1f))}}
+    })
+    onClient(c);c.connect()
 }
