@@ -77,7 +77,6 @@ class NativeRealtimeVoiceClient(
         listener.onState("connecting")
         val request = Request.Builder()
             .url(wsUrl)
-            .header("Origin", serverBaseUrl.trimEnd('/'))
             .build()
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
