@@ -5,14 +5,17 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.Intent
+import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -28,6 +31,9 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import android.util.Base64
+import android.provider.MediaStore
+import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -169,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        web.addJavascriptInterface(BlobDownloadBridge(), "OVCAndroid")
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -188,6 +195,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 progress.visibility = View.GONE
+                view.evaluateJavascript(DOWNLOAD_BRIDGE_SCRIPT, null)
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -282,6 +290,39 @@ class MainActivity : AppCompatActivity() {
         web.loadUrl(baseUrl)
     }
 
+    inner class BlobDownloadBridge {
+        @JavascriptInterface
+        fun saveBlob(fileName: String, mimeType: String, base64Data: String) {
+            runCatching {
+                val safeName = fileName.substringAfterLast('/').substringAfterLast('\\\\')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "voice-output.wav" }
+                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "audio/wav" })
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OpenVoiceChanger")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Could not create download file")
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: error("Could not write download file")
+                    values.clear()
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                } else {
+                    val directory = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "OpenVoiceChanger")
+                    directory.mkdirs()
+                    File(directory, safeName).writeBytes(bytes)
+                }
+                runOnUiThread { Toast.makeText(this@MainActivity, "Saved to Downloads/OpenVoiceChanger", Toast.LENGTH_LONG).show() }
+            }.onFailure {
+                runOnUiThread { Toast.makeText(this@MainActivity, "Audio save failed: ${it.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     private fun normalizeUrl(raw: String): String? {
         val value = raw.trim().trimEnd('/')
         val uri = runCatching { Uri.parse(value) }.getOrNull() ?: return null
@@ -302,5 +343,27 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    companion object { private const val KEY_URL = "backend_url" }
+    companion object {
+        private const val KEY_URL = "backend_url"
+        private const val DOWNLOAD_BRIDGE_SCRIPT = """
+            (function() {
+              if (window.__ovcAndroidDownloadBridge) return;
+              window.__ovcAndroidDownloadBridge = true;
+              document.addEventListener('click', function(event) {
+                var anchor = event.target.closest && event.target.closest('a[download]');
+                if (!anchor || !anchor.href || !anchor.href.startsWith('blob:')) return;
+                event.preventDefault();
+                var name = anchor.getAttribute('download') || 'voice-output.wav';
+                fetch(anchor.href).then(function(response) { return response.blob(); }).then(function(blob) {
+                  var reader = new FileReader();
+                  reader.onloadend = function() {
+                    var data = String(reader.result).split(',')[1] || '';
+                    window.OVCAndroid.saveBlob(name, blob.type || 'audio/wav', data);
+                  };
+                  reader.readAsDataURL(blob);
+                });
+              }, true);
+            })();
+        """.trimIndent()
+    }
 }
