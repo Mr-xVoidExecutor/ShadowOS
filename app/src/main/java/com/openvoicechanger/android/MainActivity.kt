@@ -37,6 +37,7 @@ import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.openvoicechanger.android.audio.NativeRealtimeVoiceClient
 
 class MainActivity : AppCompatActivity() {
     private lateinit var root: FrameLayout
@@ -45,6 +46,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var message: TextView
     private var pendingPermission: PermissionRequest? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var nativeVoiceClient: NativeRealtimeVoiceClient? = null
+    private var nativeStatusView: TextView? = null
+    private var nativeStartButton: Button? = null
+    private var pendingNativeUrl: String? = null
     private val prefs by lazy { getSharedPreferences("ovc_client", MODE_PRIVATE) }
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -54,6 +59,12 @@ class MainActivity : AppCompatActivity() {
             request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
             request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
         } else request?.deny()
+    }
+
+    private val askNativeMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val url = pendingNativeUrl
+        pendingNativeUrl = null
+        if (granted && url != null) startNativeVoice(url) else nativeStatusView?.text = "Microphone permission denied"
     }
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -141,7 +152,117 @@ class MainActivity : AppCompatActivity() {
         page.addView(help)
         page.addView(error)
         page.addView(connect, LinearLayout.LayoutParams(-1, dp(52)))
+        val nativeButton = Button(this).apply {
+            text = "NATIVE REAL-TIME VOICE"
+            setOnClickListener { openNativeVoice(prefs.getString(KEY_URL, "") ?: "") }
+        }
+        page.addView(nativeButton, LinearLayout.LayoutParams(-1, dp(52)))
         root.addView(page)
+    }
+
+    private fun openNativeVoice(initialUrl: String) {
+        root.removeAllViews()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(28), dp(22), dp(22))
+            setBackgroundColor(Color.rgb(9, 9, 15))
+        }
+        val title = TextView(this).apply {
+            text = "Native Real-time Voice"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        val info = TextView(this).apply {
+            text = "Android microphone → native WebSocket → OpenVoiceChanger AI server → Android speaker"
+            textSize = 14f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(12), 0, dp(20))
+        }
+        val url = EditText(this).apply {
+            hint = "https://your-server.example.com"
+            setSingleLine(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setBackgroundColor(Color.rgb(31, 31, 43))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setText(initialUrl)
+        }
+        nativeStatusView = TextView(this).apply {
+            text = "Disconnected"
+            textSize = 14f
+            setTextColor(Color.rgb(190, 190, 210))
+            setPadding(0, dp(20), 0, dp(20))
+        }
+        nativeStartButton = Button(this).apply {
+            text = "START NATIVE AUDIO"
+            setOnClickListener {
+                val server = normalizeUrl(url.text.toString())
+                if (server == null) {
+                    nativeStatusView?.text = "Enter a valid server URL"
+                } else {
+                    prefs.edit().putString(KEY_URL, server).apply()
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        startNativeVoice(server)
+                    } else {
+                        pendingNativeUrl = server
+                        askNativeMic.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+            }
+        }
+        val stop = Button(this).apply {
+            text = "STOP AUDIO"
+            setOnClickListener {
+                nativeVoiceClient?.disconnect()
+                nativeVoiceClient = null
+                nativeStatusView?.text = "Disconnected"
+                nativeStartButton?.isEnabled = true
+            }
+        }
+        val webButton = Button(this).apply {
+            text = "OPEN ORIGINAL STUDIO"
+            setOnClickListener { openStudio(normalizeUrl(url.text.toString()) ?: initialUrl) }
+        }
+        page.addView(title)
+        page.addView(info)
+        page.addView(url, LinearLayout.LayoutParams(-1, dp(54)))
+        page.addView(nativeStatusView)
+        page.addView(nativeStartButton, LinearLayout.LayoutParams(-1, dp(52)))
+        page.addView(stop, LinearLayout.LayoutParams(-1, dp(52)))
+        page.addView(webButton, LinearLayout.LayoutParams(-1, dp(52)))
+        root.addView(page)
+    }
+
+    private fun startNativeVoice(server: String) {
+        nativeVoiceClient?.disconnect()
+        nativeStatusView?.text = "Connecting to native audio WebSocket…"
+        nativeStartButton?.isEnabled = false
+        nativeVoiceClient = NativeRealtimeVoiceClient(server, listener = object : NativeRealtimeVoiceClient.Listener {
+            override fun onState(state: String) {
+                runOnUiThread {
+                    nativeStatusView?.text = "Native audio: $state"
+                    nativeStartButton?.isEnabled = state == "disconnected" || state == "error"
+                }
+            }
+            override fun onError(message: String, cause: Throwable?) {
+                runOnUiThread { nativeStatusView?.text = message }
+            }
+            override fun onServerStatus(status: org.json.JSONObject) {
+                runOnUiThread {
+                    val model = status.optString("active_model", "No model selected")
+                    val mode = status.optString("mode", "unknown")
+                    nativeStatusView?.text = "Connected • $mode • $model"
+                }
+            }
+            override fun onLatency(serverMs: Float) {
+                runOnUiThread {
+                    val previous = nativeStatusView?.text?.toString()?.substringBefore(" • server") ?: "Native audio: connected"
+                    nativeStatusView?.text = "$previous • server ${serverMs}ms"
+                }
+            }
+        })
+        nativeVoiceClient?.connect()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
