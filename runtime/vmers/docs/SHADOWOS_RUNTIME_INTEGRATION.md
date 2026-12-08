@@ -44,3 +44,9 @@ All endpoints require authenticated ownership checks. Never return access tokens
 6. Host app private data remains isolated.
 
 Until these checks pass, the dashboard should show the backend as unavailable rather than presenting demo controls as functional virtualization.
+
+## Cloud control-plane integration
+
+The first backend implementation lives in `runtime/cloud-backend/`. It exposes authenticated per-user instance status/start/graceful-stop and APK installation against pre-provisioned libvirt domains. The Android-side API client is `CloudVmClient.kt`; it requires HTTPS, a per-user bearer token, and a configured instance ID. Its methods must be called from an IO dispatcher.
+
+This is a control-plane integration only. The client does not yet replace the Vmers local boot flow in MainActivity, and display streaming, touch, camera, microphone, cloud provisioning, and production Android guest readiness are not implemented. Do not enable App Vault guest actions until the backend reports ONLINE and the remaining readiness checks pass.
