@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'app/**'
+      - 'runtime/cloud-backend/**'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/android.yml'
