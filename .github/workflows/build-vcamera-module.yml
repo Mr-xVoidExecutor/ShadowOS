@@ -36,7 +36,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android 17 SDK (xCam compile SDK 37)
+      - name: Install Android 16 SDK (xCam compile SDK 36)
         shell: bash
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -44,12 +44,15 @@ jobs:
           test -n "$SDKMANAGER"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" 'platform-tools' 'platforms;android-37' 'build-tools;37.0.0'
+          "$SDKMANAGER" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.5.0'
+
+      - name: Align upstream compile SDK with Android 16
+        run: sed -i 's/compileSdk = 37/compileSdk = 36/' xcam-source/app/build.gradle.kts
 
       - name: Build xCam debug APK
         run: gradle --no-daemon -p xcam-source :app:assembleDebug
