@@ -5,6 +5,8 @@ import json
 import os
 import subprocess
 import tempfile
+import secrets
+import time
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +33,27 @@ def load_json_env(name: str, default: str) -> dict[str, Any]:
 TOKENS = load_json_env("SHADOWOS_API_TOKENS", "{}")
 INSTANCES = load_json_env("SHADOWOS_INSTANCES", "{}")
 PROVIDER = os.getenv("SHADOWOS_PROVIDER", "libvirt").strip().lower()
-EMULY_CLIENT = EmulyClient() if PROVIDER == "emuly" else None
+EMULY_TOKEN_FILE = Path(os.getenv("EMULY_TOKEN_FILE", "/data/emuly.key"))
+
+
+def read_emuly_key() -> str:
+    try:
+        return EMULY_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return os.getenv("EMULY_API_KEY", "").strip()
+
+
+EMULY_CLIENT = EmulyClient(api_key=read_emuly_key()) if PROVIDER == "emuly" else None
+EMULY_AUTH_SESSIONS: dict[str, dict[str, Any]] = {}
+
+
+def persist_emuly_key(key: str) -> None:
+    EMULY_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = EMULY_TOKEN_FILE.with_suffix(".tmp")
+    temporary.write_text(key, encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(EMULY_TOKEN_FILE)
+    os.chmod(EMULY_TOKEN_FILE, 0o600)
 if PROVIDER not in {"libvirt", "emuly"}:
     raise RuntimeError("SHADOWOS_PROVIDER must be 'libvirt' or 'emuly'")
 
@@ -110,16 +132,70 @@ def healthz() -> dict[str, str]:
 def readyz() -> dict[str, Any]:
     configured = bool(TOKENS) and bool(INSTANCES)
     libvirt_socket = Path("/var/run/libvirt/libvirt-sock").exists()
-    provider_ready = bool(EMULY_CLIENT) if PROVIDER == "emuly" else libvirt_socket
+    provider_ready = bool(EMULY_CLIENT and EMULY_CLIENT.api_key) if PROVIDER == "emuly" else libvirt_socket
     return {
         "status": "ready" if configured and provider_ready else "not_configured",
         "provider": PROVIDER,
         "tokens_configured": bool(TOKENS),
         "instances_configured": bool(INSTANCES),
         "libvirt_socket_present": libvirt_socket,
-        "provider_credentials_configured": bool(EMULY_CLIENT) if PROVIDER == "emuly" else libvirt_socket,
+        "provider_credentials_configured": bool(EMULY_CLIENT and EMULY_CLIENT.api_key) if PROVIDER == "emuly" else libvirt_socket,
         "note": "A ready API is not proof that an Android guest is booted.",
     }
+
+
+@app.post("/api/v1/emuly/auth/start")
+def start_emuly_auth(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    if PROVIDER != "emuly" or EMULY_CLIENT is None:
+        raise HTTPException(status_code=409, detail="ShadowOS is not configured for Emuly")
+    if EMULY_CLIENT.api_key:
+        return {"state": "authorized"}
+    result = EMULY_CLIENT.start_device_signin()
+    device_code = result.get("device_code")
+    verification_url = result.get("verification_uri_complete")
+    if not isinstance(device_code, str) or not isinstance(verification_url, str):
+        raise HTTPException(status_code=502, detail="Emuly returned incomplete device sign-in details")
+    session_id = secrets.token_urlsafe(24)
+    interval = max(5, int(result.get("interval", 5)))
+    expires_in = min(600, max(60, int(result.get("expires_in", 600))))
+    EMULY_AUTH_SESSIONS[session_id] = {"owner": user_id, "device_code": device_code,
+        "interval": interval, "expires_at": time.monotonic() + expires_in, "last_poll": 0.0}
+    return {"state": "approval_required", "session_id": session_id, "verification_url": verification_url,
+            "interval": interval, "expires_in": expires_in}
+
+
+@app.post("/api/v1/emuly/auth/{session_id}/poll")
+def poll_emuly_auth(session_id: str, user_id: str = Depends(current_user)) -> dict[str, Any]:
+    if PROVIDER != "emuly" or EMULY_CLIENT is None:
+        raise HTTPException(status_code=409, detail="ShadowOS is not configured for Emuly")
+    if EMULY_CLIENT.api_key:
+        return {"state": "authorized"}
+    session = EMULY_AUTH_SESSIONS.get(session_id)
+    if not session or session.get("owner") != user_id:
+        raise HTTPException(status_code=404, detail="Sign-in session not found")
+    now = time.monotonic()
+    if now >= session["expires_at"]:
+        EMULY_AUTH_SESSIONS.pop(session_id, None)
+        raise HTTPException(status_code=410, detail="Emuly sign-in expired; start a new sign-in")
+    if now - session["last_poll"] < session["interval"]:
+        return {"state": "pending", "retry_after": max(1, int(session["interval"] - (now - session["last_poll"])))}
+    session["last_poll"] = now
+    result = EMULY_CLIENT.poll_device_signin(session["device_code"])
+    error = result.get("error")
+    if error in {"authorization_pending", "slow_down"}:
+        if error == "slow_down":
+            session["interval"] += 5
+        return {"state": "pending", "retry_after": session["interval"]}
+    if error in {"access_denied", "expired_token"}:
+        EMULY_AUTH_SESSIONS.pop(session_id, None)
+        raise HTTPException(status_code=410, detail=f"Emuly sign-in {error}")
+    key = result.get("key")
+    if result.get("authorized") is not True or not isinstance(key, str):
+        raise HTTPException(status_code=502, detail="Emuly sign-in returned an unexpected response")
+    persist_emuly_key(key)
+    EMULY_CLIENT.api_key = key
+    EMULY_AUTH_SESSIONS.clear()
+    return {"state": "authorized", "expires_at": result.get("expires_at")}
 
 
 @app.get("/api/v1/instances")
