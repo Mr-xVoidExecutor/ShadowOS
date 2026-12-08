@@ -19,15 +19,6 @@ services:
       - key: SHADOWOS_INSTANCES
         value: '{"phone-calm-fox":{"owner":"limon","phone_id":"phone-calm-fox-5v55wr45v5jqf74q9"}}'
       - key: DATABASE_URL
-        fromDatabase:
-          name: shadowos-emuly-secrets
-          property: connectionString
+        sync: false
       - key: SHADOWOS_EMULY_ENCRYPTION_KEY
         generateValue: true
-
-databases:
-  - name: shadowos-emuly-secrets
-    plan: free
-    region: singapore
-    databaseName: shadowos_emuly_secrets
-    user: shadowos_emuly_secrets_user
