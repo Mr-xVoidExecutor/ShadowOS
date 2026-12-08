@@ -115,17 +115,31 @@ fun CloudVmScreen() {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("EMULY DEVICE AUTHORIZATION", style = MaterialTheme.typography.titleSmall)
                     Text("Start sign-in, approve Emuly in your browser, then check authorization.")
+                    OutlinedButton(onClick = {
+                        runTask {
+                            val result = withContext(Dispatchers.IO) { client.emulyAuthorizationStatus() }
+                            if (result.optString("state") == "authorized") {
+                                "Emuly is authorized. Token storage: ${result.optString("token_storage")}."
+                            } else {
+                                "Emuly authorization is still required."
+                            }
+                        }
+                    }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHECK AUTHORIZATION STATUS") }
                     Button(onClick = {
                         runTask {
                             val result = withContext(Dispatchers.IO) {
                                 if (apiToken.isNotBlank()) client.configure(baseUrl, apiToken, instanceId)
                                 client.startEmulyAuthorization()
                             }
-                            sessionId = result.optString("session_id")
-                            verificationUrl = result.optString("verification_url")
-                            userCode = result.optString("user_code")
-                            if (verificationUrl.isBlank()) throw IOException("Emuly did not return a verification URL")
-                            "Authorization request created. Open the Emuly approval page and approve this device."
+                            if (result.optString("state") == "authorized") {
+                                "Emuly is already authorized."
+                            } else {
+                                sessionId = result.optString("session_id")
+                                verificationUrl = result.optString("verification_url")
+                                userCode = result.optString("user_code")
+                                if (verificationUrl.isBlank()) throw IOException("Emuly did not return a verification URL")
+                                "Authorization request created. Open the Emuly approval page and approve this device."
+                            }
                         }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("START EMULY AUTHORIZATION") }
                     if (verificationUrl.isNotBlank()) {
