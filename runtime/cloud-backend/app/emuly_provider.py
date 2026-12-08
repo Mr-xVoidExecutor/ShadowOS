@@ -58,8 +58,6 @@ class EmulyClient:
                  headers: dict[str, str] | None = None, timeout: float = 45.0) -> httpx.Response:
         if not self.api_key:
             raise HTTPException(status_code=503, detail="Emuly is not authorized yet; complete /api/v1/emuly/auth first")
-        if not self.api_key:
-            raise HTTPException(status_code=503, detail="Emuly is not authorized yet; complete /api/v1/emuly/auth first")
         request_headers = {"Authorization": f"Bearer {self.api_key}", "Accept": "application/json"}
         request_headers.update(headers or {})
         try:
@@ -76,32 +74,6 @@ class EmulyClient:
             raise HTTPException(status_code=response.status_code if response.status_code in (400, 401, 403, 404, 409, 413, 429) else 502,
                                 detail=f"Emuly: {str(detail)[:350]}")
         return response
-
-    def start_device_signin(self) -> dict[str, Any]:
-        try:
-            response = httpx.post(self.base_url + "/v1/agent/device", headers={"Accept": "application/json"}, timeout=20.0)
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail=f"Emuly sign-in could not start: {type(exc).__name__}") from exc
-        if response.status_code >= 400:
-            raise HTTPException(status_code=502, detail="Emuly sign-in could not start")
-        return response.json()
-
-    def poll_device_signin(self, device_code: str) -> dict[str, Any]:
-        try:
-            response = httpx.post(self.base_url + "/v1/agent/device/token", json={"device_code": device_code},
-                                  headers={"Accept": "application/json"}, timeout=20.0)
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail=f"Emuly sign-in check failed: {type(exc).__name__}") from exc
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise HTTPException(status_code=502, detail="Emuly returned an invalid sign-in response") from exc
-        if response.status_code >= 400:
-            return payload
-        key = payload.get("key") or payload.get("access_token")
-        if not isinstance(key, str) or not key.startswith("emk_"):
-            raise HTTPException(status_code=502, detail="Emuly approval response did not contain a valid agent key")
-        return {"authorized": True, "key": key, "expires_at": payload.get("expires_at")}
 
     @staticmethod
     def _phone_path(phone_id: str) -> str:
