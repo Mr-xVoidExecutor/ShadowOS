@@ -11,6 +11,8 @@ from typing import Any
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse
 
+from .emuly_provider import EmulyClient
+
 APP_NAME = "ShadowOS Cloud VM Control Plane"  # Authenticated KVM/libvirt management API
 MAX_APK_BYTES = 512 * 1024 * 1024  # Enforced while streaming uploads
 COMMAND_TIMEOUT_SECONDS = 20
@@ -28,6 +30,10 @@ def load_json_env(name: str, default: str) -> dict[str, Any]:
 
 TOKENS = load_json_env("SHADOWOS_API_TOKENS", "{}")
 INSTANCES = load_json_env("SHADOWOS_INSTANCES", "{}")
+PROVIDER = os.getenv("SHADOWOS_PROVIDER", "libvirt").strip().lower()
+EMULY_CLIENT = EmulyClient() if PROVIDER == "emuly" else None
+if PROVIDER not in {"libvirt", "emuly"}:
+    raise RuntimeError("SHADOWOS_PROVIDER must be 'libvirt' or 'emuly'")
 
 
 def run_command(args: list[str], timeout: int = COMMAND_TIMEOUT_SECONDS) -> str:
@@ -69,9 +75,10 @@ def owned_instance(instance_id: str, user_id: str) -> dict[str, Any]:
     if not isinstance(instance, dict) or instance.get("owner") != user_id:
         # Do not disclose whether another user's instance exists.
         raise HTTPException(status_code=404, detail="Instance not found")
-    domain = instance.get("domain")
-    if not isinstance(domain, str) or not domain or any(c.isspace() for c in domain):
-        raise HTTPException(status_code=503, detail="Instance domain is not configured")
+    resource = instance.get("phone_id") if PROVIDER == "emuly" else instance.get("domain")
+    if not isinstance(resource, str) or not resource or any(c.isspace() for c in resource):
+        label = "Emuly phone_id" if PROVIDER == "emuly" else "libvirt domain"
+        raise HTTPException(status_code=503, detail=f"Instance {label} is not configured")
     return instance
 
 
@@ -122,6 +129,23 @@ def list_instances(user_id: str = Depends(current_user)) -> dict[str, Any]:
 
 
 def instance_status(instance_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    if PROVIDER == "emuly":
+        assert EMULY_CLIENT is not None
+        phone = EMULY_CLIENT.get_phone(config["phone_id"])
+        running = phone.get("state") == "running"
+        android_ready = phone.get("android_state") == "ready" or phone.get("android") == "ready"
+        return {
+            "state": "ONLINE" if running and android_ready else ("BOOTING" if running else "STOPPED"),
+            "hypervisor_state": phone.get("state", "unknown"),
+            "android_boot_completed": bool(running and android_ready),
+            "browser_url": phone.get("browser_url"),
+            "capabilities": {
+                "apk_install": bool(running and android_ready),
+                "display_stream": False,
+                "camera": False,
+                "microphone": False,
+            },
+        }
     domain = config["domain"]
     state = run_command(["virsh", "domstate", domain]).lower()
     running = state == "running"
@@ -137,6 +161,7 @@ def instance_status(instance_id: str, config: dict[str, Any]) -> dict[str, Any]:
             "camera": False,
             "microphone": False,
         },
+        "browser_url": None,
     }
 
 
@@ -153,6 +178,10 @@ def start_instance(
     instance_id: str, user_id: str = Depends(current_user)
 ) -> dict[str, Any]:
     config = owned_instance(instance_id, user_id)
+    if PROVIDER == "emuly":
+        assert EMULY_CLIENT is not None
+        result = EMULY_CLIENT.start_phone(config["phone_id"])
+        return {"id": instance_id, "state": "BOOTING", "provider": "emuly", "provider_result": result}
     run_command(["virsh", "start", config["domain"]])
     return {"id": instance_id, "state": "BOOTING", "message": "VM start requested"}
 
@@ -162,6 +191,10 @@ def stop_instance(
     instance_id: str, user_id: str = Depends(current_user)
 ) -> dict[str, Any]:
     config = owned_instance(instance_id, user_id)
+    if PROVIDER == "emuly":
+        assert EMULY_CLIENT is not None
+        result = EMULY_CLIENT.stop_phone(config["phone_id"])
+        return {"id": instance_id, "state": "STOPPING", "storage": "persistent", "provider": "emuly", "provider_result": result}
     run_command(["virsh", "shutdown", config["domain"]])
     return {
         "id": instance_id,
@@ -179,7 +212,13 @@ async def install_apk(
 ) -> dict[str, Any]:
     config = owned_instance(instance_id, user_id)
     serial = config.get("adb_serial")
-    if not serial or not guest_booted(serial):
+    if PROVIDER == "emuly":
+        assert EMULY_CLIENT is not None
+        phone = EMULY_CLIENT.get_phone(config["phone_id"])
+        ready = phone.get("state") == "running" and (phone.get("android_state") == "ready" or phone.get("android") == "ready")
+        if not ready:
+            raise HTTPException(status_code=409, detail="Emuly Android phone is not ONLINE")
+    elif not serial or not guest_booted(serial):
         raise HTTPException(status_code=409, detail="Android guest is not ONLINE")
     if not apk.filename or not apk.filename.lower().endswith(".apk"):
         raise HTTPException(status_code=415, detail="Only .apk files are accepted")
@@ -196,6 +235,10 @@ async def install_apk(
                 tmp.write(chunk)
         if total == 0:
             raise HTTPException(status_code=400, detail="APK file is empty")
+        if PROVIDER == "emuly":
+            assert EMULY_CLIENT is not None
+            result = EMULY_CLIENT.install_apk(config["phone_id"], temp_path)
+            return {"id": instance_id, **result}
         output = run_command(
             ["adb", "-s", serial, "install", "-r", temp_path],
             timeout=180,
