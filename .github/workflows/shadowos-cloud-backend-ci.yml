@@ -28,3 +28,30 @@ jobs:
       - run: python -m compileall -q app tests
       - run: python -m pytest -q
       - run: docker build -t shadowos-cloud-backend:test .
+
+  live-smoke:
+    if: github.event_name == 'push'
+    needs: backend-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Render deploy and verify durable token storage
+        run: |
+          for attempt in $(seq 1 24); do
+            if curl -fsS https://shadowos-cloud-backend.onrender.com/readyz -o /tmp/shadowos-ready.json; then
+              cat /tmp/shadowos-ready.json
+              python - <<'PY'
+          import json
+          with open("/tmp/shadowos-ready.json", encoding="utf-8") as f:
+              data = json.load(f)
+          assert data.get("durable_token_storage_configured") is True, data
+          assert data.get("durable_token_storage_ready") is True, data
+          assert data.get("token_storage") == "postgres_encrypted", data
+          print("Render backend and encrypted Postgres token storage are ready.")
+          PY
+              exit 0
+            fi
+            echo "Render deploy not ready yet (attempt $attempt/24)"
+            sleep 10
+          done
+          echo "Render backend did not become ready in time."
+          exit 1
