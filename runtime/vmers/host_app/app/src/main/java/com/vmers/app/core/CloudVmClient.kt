@@ -45,9 +45,14 @@ class CloudVmClient(context: Context) {
         prefs.getString("shadowos_cloud_token", null)?.takeIf { it.isNotBlank() }
             ?: throw IOException("Cloud API token is not configured")
 
-    private fun instanceId(): String =
-        prefs.getString("shadowos_cloud_instance_id", null)?.takeIf { it.isNotBlank() }
+    private fun instanceId(): String {
+        val id = prefs.getString("shadowos_cloud_instance_id", null)?.takeIf { it.isNotBlank() }
             ?: throw IOException("Cloud instance ID is not configured")
+        if (!id.matches(Regex("[A-Za-z0-9._-]{1,80}"))) {
+            throw IOException("Cloud instance ID contains invalid characters")
+        }
+        return id
+    }
 
     private fun call(
         method: String,
@@ -55,12 +60,12 @@ class CloudVmClient(context: Context) {
         contentType: String? = null,
         bodyWriter: ((HttpURLConnection) -> Unit)? = null
     ): JSONObject {
-        val connection = (URL(configuredBaseUrl() + path).openConnection() as HttpURLConnection)
+        val connection = URL(configuredBaseUrl() + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
             connection.connectTimeout = 15_000
             connection.readTimeout = 180_000
-            connection.setRequestProperty("Authorization", "Bearer \${token()}")
+            connection.setRequestProperty("Authorization", "Bearer " + token())
             connection.setRequestProperty("Accept", "application/json")
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)
             if (bodyWriter != null) {
@@ -78,7 +83,7 @@ class CloudVmClient(context: Context) {
                 } catch (_: Exception) {
                     response
                 }
-                throw IOException("Cloud API HTTP $code: \${detail.take(400)}")
+                throw IOException("Cloud API HTTP " + code + ": " + detail.take(400))
             }
             return if (response.isBlank()) JSONObject() else JSONObject(response)
         } finally {
@@ -88,7 +93,7 @@ class CloudVmClient(context: Context) {
 
     fun status(): CloudVmStatus {
         val id = instanceId()
-        val json = call("GET", "/api/v1/instances/$id")
+        val json = call("GET", "/api/v1/instances/" + id)
         val capabilities = json.optJSONObject("capabilities") ?: JSONObject()
         return CloudVmStatus(
             id = json.optString("id", id),
@@ -100,35 +105,32 @@ class CloudVmClient(context: Context) {
         )
     }
 
-    fun start(): JSONObject {
-        val id = instanceId()
-        return call("POST", "/api/v1/instances/$id/start")
-    }
+    fun start(): JSONObject =
+        call("POST", "/api/v1/instances/" + instanceId() + "/start")
 
-    fun stop(): JSONObject {
-        val id = instanceId()
-        return call("POST", "/api/v1/instances/$id/stop")
-    }
+    fun stop(): JSONObject =
+        call("POST", "/api/v1/instances/" + instanceId() + "/stop")
 
     fun installApk(apkFile: File): JSONObject {
         if (!apkFile.isFile || !apkFile.name.endsWith(".apk", ignoreCase = true)) {
             throw IOException("A valid APK file is required")
         }
-        val boundary = "ShadowOS-\${UUID.randomUUID()}"
+        val boundary = "ShadowOS-" + UUID.randomUUID().toString()
         return call(
             "POST",
-            "/api/v1/instances/\${instanceId()}/apps",
-            "multipart/form-data; boundary=$boundary"
+            "/api/v1/instances/" + instanceId() + "/apps",
+            "multipart/form-data; boundary=" + boundary
         ) { connection ->
             connection.setChunkedStreamingMode(1024 * 1024)
             connection.outputStream.use { output ->
-                output.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
+                output.write(("--" + boundary + "\r\n").toByteArray(Charsets.UTF_8))
                 output.write(
-                    "Content-Disposition: form-data; name=\"apk\"; filename=\"\${apkFile.name}\"\r\n".toByteArray(Charsets.UTF_8)
+                    ("Content-Disposition: form-data; name=\"apk\"; filename=\"" +
+                        apkFile.name + "\"\r\n").toByteArray(Charsets.UTF_8)
                 )
                 output.write("Content-Type: application/vnd.android.package-archive\r\n\r\n".toByteArray(Charsets.UTF_8))
                 apkFile.inputStream().use { input -> input.copyTo(output) }
-                output.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
+                output.write(("\r\n--" + boundary + "--\r\n").toByteArray(Charsets.UTF_8))
                 output.flush()
             }
         }
