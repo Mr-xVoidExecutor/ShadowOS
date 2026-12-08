@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: shadowos-cloud-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerContext: runtime/cloud-backend
+    dockerfilePath: runtime/cloud-backend/Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: SHADOWOS_PROVIDER
+        value: emuly
+      - key: EMULY_BASE_URL
+        value: https://emuly.xyz
+      - key: SHADOWOS_API_TOKENS
+        sync: false
+      - key: SHADOWOS_INSTANCES
+        value: '{"phone-calm-fox":{"owner":"limon","phone_id":"phone-calm-fox-5v55wr45v5jqf74q9"}}'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shadowos-emuly-secrets
+          property: connectionString
+      - key: SHADOWOS_EMULY_ENCRYPTION_KEY
+        generateValue: true
+
+databases:
+  - name: shadowos-emuly-secrets
+    plan: free
+    region: singapore
+    databaseName: shadowos_emuly_secrets
+    user: shadowos_emuly_secrets_user
