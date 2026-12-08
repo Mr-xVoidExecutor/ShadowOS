@@ -1,0 +1,4 @@
+xCam upstream repository: https://github.com/hazbu/xCam
+Pinned commit: c0a8b1d71068e2b2c3a7817b7e89dbff82e826b4
+License: GPL-3.0
+The build workflow checks out this exact revision.
