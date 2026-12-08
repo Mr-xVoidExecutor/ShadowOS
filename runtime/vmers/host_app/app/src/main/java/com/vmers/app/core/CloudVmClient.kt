@@ -16,7 +16,8 @@ data class CloudVmStatus(
     val androidBootCompleted: Boolean,
     val displayStream: Boolean,
     val camera: Boolean,
-    val microphone: Boolean
+    val microphone: Boolean,
+    val browserUrl: String?
 )
 
 /**
@@ -101,7 +102,8 @@ class CloudVmClient(context: Context) {
             androidBootCompleted = json.optBoolean("android_boot_completed", false),
             displayStream = capabilities.optBoolean("display_stream", false),
             camera = capabilities.optBoolean("camera", false),
-            microphone = capabilities.optBoolean("microphone", false)
+            microphone = capabilities.optBoolean("microphone", false),
+            browserUrl = json.optString("browser_url").takeIf { it.startsWith("https://") }
         )
     }
 
