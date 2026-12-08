@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,7 +11,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -118,7 +116,13 @@ fun CloudVmScreen() {
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        while (true) {
+            delay(15_000L)
+            refresh()
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -137,17 +141,12 @@ fun CloudVmScreen() {
                 Text("VM STATUS", style = MaterialTheme.typography.labelLarge)
                 Text(state, style = MaterialTheme.typography.headlineMedium)
                 Text(message, style = MaterialTheme.typography.bodyMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = ::togglePower,
-                        enabled = !busy && state != "CHECKING" && state != "ERROR",
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (state == "ONLINE" || state == "BOOTING") "OFF" else "ON")
-                    }
-                    OutlinedButton(onClick = ::refresh, enabled = !busy) {
-                        Text("REFRESH")
-                    }
+                Button(
+                    onClick = ::togglePower,
+                    enabled = !busy && state != "CHECKING" && state != "ERROR",
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (state == "ONLINE" || state == "BOOTING") "OFF" else "ON")
                 }
                 if (busy) CircularProgressIndicator()
             }
