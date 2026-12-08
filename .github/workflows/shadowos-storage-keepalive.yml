@@ -1,0 +1,25 @@
+name: ShadowOS durable storage keepalive
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake backend and verify durable PostgreSQL
+        shell: bash
+        run: |
+          response=""
+          for attempt in 1 2 3 4; do
+            response="$(curl -fsS --max-time 180 https://shadowos-cloud-backend.onrender.com/readyz)" && break
+            sleep 15
+          done
+          test -n "$response"
+          echo "$response" | python -c 'import json,sys; d=json.load(sys.stdin); print("provider:", d.get("provider")); print("durable token storage:", d.get("durable_token_storage_ready")); assert d.get("durable_token_storage_ready") is True, "Durable PostgreSQL is not ready"'
