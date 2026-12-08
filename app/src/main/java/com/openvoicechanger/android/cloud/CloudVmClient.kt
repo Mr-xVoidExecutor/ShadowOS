@@ -83,7 +83,7 @@ class CloudVmClient(context: Context) {
             .apply()
     }
 
-    private fun baseUrl(): String = "https://shadowos-cloud-backend.onrender.com"
+    private fun baseUrl(): String = savedBaseUrl().trim().trimEnd('/')
 
     private fun token(): String = prefs.getString("api_token_enc", null)?.let(CloudTokenVault::decrypt)
         ?.takeIf { it.isNotBlank() } ?: throw IOException("Configure the ShadowOS API token first")
@@ -93,13 +93,14 @@ class CloudVmClient(context: Context) {
     } ?: throw IOException("Configure a valid cloud instance ID")
 
     private fun call(method: String, path: String, contentType: String? = null,
-                     bodyWriter: ((HttpURLConnection) -> Unit)? = null): JSONObject {
+                     bodyWriter: ((HttpURLConnection) -> Unit)? = null,
+                     bearerToken: String? = token()): JSONObject {
         val connection = URL(baseUrl() + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
             connection.connectTimeout = 20_000
             connection.readTimeout = 180_000
-            connection.setRequestProperty("Authorization", "Bearer " + token())
+            if (bearerToken != null) connection.setRequestProperty("Authorization", "Bearer " + bearerToken)
             connection.setRequestProperty("Accept", "application/json")
             if (contentType != null) connection.setRequestProperty("Content-Type", contentType)
             if (bodyWriter != null) {
@@ -120,6 +121,26 @@ class CloudVmClient(context: Context) {
         } finally {
             connection.disconnect()
         }
+    }
+
+
+    fun pairDevice(bootstrapToken: String): JSONObject {
+        val deviceId = prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString()
+        prefs.edit().putString("device_id", deviceId).apply()
+        val pairing = call("POST", "/api/v1/devices/pairing-code", bearerToken = bootstrapToken)
+        val code = pairing.optString("pairing_code")
+        if (code.isBlank()) throw IOException("Backend did not issue a pairing code")
+        val payload = JSONObject().put("pairing_code", code)
+            .put("device_id", deviceId).put("device_name", android.os.Build.MODEL ?: "Android device")
+        val enrolled = call("POST", "/api/v1/devices/enroll", "application/json",
+            { connection -> connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) } },
+            bearerToken = null)
+        val newToken = enrolled.optString("access_token")
+        if (enrolled.optString("state") != "enrolled" || newToken.isBlank()) {
+            throw IOException("Backend did not complete device enrollment")
+        }
+        prefs.edit().putString("api_token_enc", CloudTokenVault.encrypt(newToken)).apply()
+        return enrolled
     }
 
     fun emulyAuthorizationStatus(): JSONObject = call("GET", "/api/v1/emuly/auth/status")
