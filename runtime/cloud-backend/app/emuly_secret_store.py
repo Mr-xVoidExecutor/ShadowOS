@@ -91,3 +91,10 @@ def save_emuly_key(value: str) -> None:
             raise RuntimeError("Durable Emuly credential verification failed")
     except httpx.HTTPError as exc:
         raise RuntimeError(f"Could not save durable Emuly credential: {type(exc).__name__}") from exc
+
+def storage_configured() -> bool:
+    return bool(
+        os.getenv("SUPABASE_URL", "").startswith("https://")
+        and os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        and os.getenv("SHADOWOS_EMULY_ENCRYPTION_KEY")
+    )
