@@ -1,0 +1,1 @@
+ShadowOS vCamera integration metadata. The guest-side xCam module is built by .github/workflows/build-vcamera-module.yml. Installing the module does not activate hooks; guest root and a compatible Xposed framework are required.
