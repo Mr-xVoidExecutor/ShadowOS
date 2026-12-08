@@ -115,6 +115,23 @@ def test_emuly_provider_requires_phone_id(monkeypatch):
 
 
 
+class FakeCredentialConnection:
+    def __init__(self, key):
+        self.key = key
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, query, params):
+        class Result:
+            def fetchone(inner_self):
+                return (Fernet.generate_key(),)
+        return Result()
+
+
 def test_emuly_device_signin_is_exchanged_and_persisted(monkeypatch, tmp_path):
     class FakeAuthEmuly(FakeEmuly):
         def start_device_signin(self):
@@ -132,7 +149,10 @@ def test_emuly_device_signin_is_exchanged_and_persisted(monkeypatch, tmp_path):
     fake = FakeAuthEmuly()
     monkeypatch.setattr(main, "PROVIDER", "emuly")
     monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+    monkeypatch.setattr(main, "durable_token_storage_ready", lambda: True)
     monkeypatch.setattr(main, "persist_emuly_key", lambda key: setattr(fake, "persisted_key", key))
+    monkeypatch.setattr(main, "_db_connect", lambda: FakeCredentialConnection(key="emk_test-secret"))
+    monkeypatch.setattr(main.Fernet, "decrypt", lambda self, value: b"emk_test-secret")
 
     start = client.post("/api/v1/emuly/auth/start", headers=auth())
     assert start.status_code == 200
