@@ -58,6 +58,16 @@ def _ensure_secret_table() -> None:
         """)
 
 
+def durable_token_storage_ready() -> bool:
+    if not DATABASE_URL or not EMULY_ENCRYPTION_KEY:
+        return False
+    try:
+        _ensure_secret_table()
+        return True
+    except Exception:
+        return False
+
+
 def read_emuly_key() -> str:
     if DATABASE_URL:
         if not EMULY_ENCRYPTION_KEY:
@@ -199,6 +209,7 @@ def readyz() -> dict[str, Any]:
         "provider_credentials_configured": bool(EMULY_CLIENT and EMULY_CLIENT.api_key) if PROVIDER == "emuly" else libvirt_socket,
         "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
         "durable_token_storage_configured": bool(DATABASE_URL and EMULY_ENCRYPTION_KEY),
+        "durable_token_storage_ready": durable_token_storage_ready(),
         "note": "A ready API is not proof that an Android guest is booted.",
     }
 
@@ -231,6 +242,7 @@ def emuly_auth_status(user_id: str = Depends(current_user)) -> dict[str, Any]:
         "state": "authorized" if EMULY_CLIENT.api_key else "not_authorized",
         "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
         "durable_token_storage_configured": bool(DATABASE_URL and EMULY_ENCRYPTION_KEY),
+        "durable_token_storage_ready": durable_token_storage_ready(),
     }
 
 
