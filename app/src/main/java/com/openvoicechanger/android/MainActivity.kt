@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.openvoicechanger.android.audio.NativeRealtimeVoiceClient
+import com.openvoicechanger.android.cloud.CloudVmScreen
 import org.json.JSONObject
 
 private val BG = Color(0xFF07131B)
@@ -109,8 +110,8 @@ private fun ShadowOSApp() {
     MaterialTheme(colorScheme=darkColorScheme(primary=CYAN,secondary=MINT,background=BG,surface=Color(0xFF0B202B),onPrimary=BG)) {
         Scaffold(containerColor=BG,bottomBar={
             NavigationBar(containerColor=Color(0xFF091B25)) {
-                listOf("Home","Voice","Models","More").forEach { t ->
-                    val ic=when(t){"Home"->Icons.Filled.Dashboard;"Voice"->Icons.Filled.GraphicEq;"Models"->Icons.Filled.RecordVoiceOver;else->Icons.Filled.Tune}
+                listOf("Home","Voice","Models","Cloud VM","More").forEach { t ->
+                    val ic=when(t){"Home"->Icons.Filled.Dashboard;"Voice"->Icons.Filled.GraphicEq;"Models"->Icons.Filled.RecordVoiceOver;"Cloud VM"->Icons.Filled.Cloud;else->Icons.Filled.Tune}
                     NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(ic,null)},label={Text(t)})
                 }
             }
@@ -126,6 +127,7 @@ private fun ShadowOSApp() {
                     "Home" -> HomeUI(activeModel,status,latency,{tab="Voice"},{tab="Models"},{tab="More";section="Effects"},{tab="More";section=it})
                     "Voice" -> VoiceUI(url,{url=it;prefs.edit().putString("server_url",it).apply()},status,activeModel,latency,level,pitch,{pitch=it},formant,{formant=it},f0,{f0=it},bypass,{bypass=it},::start,{client?.disconnect();client=null;status="Disconnected"},::apply,{tab="More";section="Settings"})
                     "Models" -> ModelsUI(activeModel,{openStudio(context,url)})
+                    "Cloud VM" -> CloudVmScreen()
                     else -> MoreUI(section,{section=it},index,{index=it},filter,{filter=it},rms,{rms=it},protect,{protect=it},gate,{gate=it},reverb,{reverb=it},echo,{echo=it},robot,{robot=it},compressor,{compressor=it},saver,{saver=it},silence,{silence=it},rate,{rate=it},chunk,{chunk=it},picked,{picker.launch(arrayOf("audio/*"))},presets,preset,{preset=it},showSave,{showSave=it},presetName,{presetName=it},::apply,{if(presetName.isNotBlank()){presets=presets+presetName.trim();preset=presetName.trim();presetName="";showSave=false}},{openStudio(context,url)})
                 }
             }
