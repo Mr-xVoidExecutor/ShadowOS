@@ -1,0 +1,1 @@
+ShadowOS vCamera module installer targets the Android 16 Emuly guest.
