@@ -1,0 +1,1 @@
+The vCamera UI is part of the ShadowOS Android app. The separate xCam guest module is built by GitHub Actions and installed to the cloud guest only after the user selects its APK.
