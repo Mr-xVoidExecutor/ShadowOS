@@ -160,6 +160,21 @@ def owned_instance(instance_id: str, user_id: str) -> dict[str, Any]:
     return instance
 
 
+def single_owned_instance(user_id: str) -> tuple[str, dict[str, Any]]:
+    matches = [
+        (instance_id, config)
+        for instance_id, config in INSTANCES.items()
+        if isinstance(config, dict) and config.get("owner") == user_id
+    ]
+    if not matches:
+        raise HTTPException(status_code=404, detail="No cloud VM is assigned to this account")
+    if len(matches) != 1:
+        raise HTTPException(status_code=409, detail="More than one VM is assigned; use the instance-specific API")
+    instance_id, config = matches[0]
+    owned_instance(instance_id, user_id)
+    return instance_id, config
+
+
 def guest_booted(adb_serial: str | None) -> bool:
     if not adb_serial:
         return False
@@ -281,6 +296,35 @@ def poll_emuly_auth(session_id: str, user_id: str = Depends(current_user)) -> di
     EMULY_CLIENT.api_key = key
     EMULY_AUTH_SESSIONS.clear()
     return {"state": "authorized", "expires_at": result.get("expires_at"), "token_storage": "supabase_encrypted"}
+
+
+@app.get("/api/v1/vm/status")
+def vm_status(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    instance_id, config = single_owned_instance(user_id)
+    return {"id": instance_id, **instance_status(instance_id, config)}
+
+
+@app.post("/api/v1/vm/start")
+def vm_start(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    instance_id, config = single_owned_instance(user_id)
+    if PROVIDER == "emuly":
+        assert EMULY_CLIENT is not None
+        result = EMULY_CLIENT.start_phone(config["phone_id"])
+        return {"id": instance_id, "state": "BOOTING", "provider": "emuly", "provider_result": result}
+    run_command(["virsh", "start", config["domain"]])
+    return {"id": instance_id, "state": "BOOTING", "message": "VM start requested"}
+
+
+@app.post("/api/v1/vm/stop")
+def vm_stop(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    instance_id, config = single_owned_instance(user_id)
+    if PROVIDER == "emuly":
+        assert EMULY_CLIENT is not None
+        result = EMULY_CLIENT.stop_phone(config["phone_id"])
+        return {"id": instance_id, "state": "STOPPING", "storage": "persistent", "provider": "emuly", "provider_result": result}
+    run_command(["virsh", "shutdown", config["domain"]])
+    return {"id": instance_id, "state": "STOPPING", "storage": "persistent",
+            "message": "Graceful guest shutdown requested; persistent disk is retained"}
 
 
 @app.get("/api/v1/instances")
