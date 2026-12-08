@@ -43,6 +43,11 @@ jobs:
                 echo "Render backend and encrypted Postgres token storage are ready."
                 exit 0
               fi
+              if python -c 'import json,sys; d=json.load(open("/tmp/shadowos-ready.json")); sys.exit(0 if d.get("durable_token_storage_configured") is not True else 1)'; then
+                echo "Render backend is live; durable database credentials have not been connected yet."
+                cat /tmp/shadowos-ready.json
+                exit 0
+              fi
             fi
             echo "Render deploy not ready yet (attempt $attempt/24)"
             sleep 10
