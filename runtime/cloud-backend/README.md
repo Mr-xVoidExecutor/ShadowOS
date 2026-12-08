@@ -44,3 +44,7 @@ The app should call these routes over HTTPS with the user's bearer token. Treat 
 - App Vault UI integration and persistent-storage provisioning automation.
 
 The API's ONLINE state is based on guest boot completion, not merely a QEMU PID. Display/camera/microphone capabilities remain false until their transports and guest devices are built and tested.
+
+## CI
+
+The repository workflow `.github/workflows/shadowos-cloud-backend-ci.yml` runs Python compilation and API authorization/lifecycle tests on changes to this directory.
