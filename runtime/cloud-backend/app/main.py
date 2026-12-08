@@ -110,12 +110,15 @@ def healthz() -> dict[str, str]:
 def readyz() -> dict[str, Any]:
     configured = bool(TOKENS) and bool(INSTANCES)
     libvirt_socket = Path("/var/run/libvirt/libvirt-sock").exists()
+    provider_ready = bool(EMULY_CLIENT) if PROVIDER == "emuly" else libvirt_socket
     return {
-        "status": "ready" if configured and libvirt_socket else "not_configured",
+        "status": "ready" if configured and provider_ready else "not_configured",
+        "provider": PROVIDER,
         "tokens_configured": bool(TOKENS),
         "instances_configured": bool(INSTANCES),
         "libvirt_socket_present": libvirt_socket,
-        "note": "A running API is not proof that an Android guest is booted.",
+        "provider_credentials_configured": bool(EMULY_CLIENT) if PROVIDER == "emuly" else libvirt_socket,
+        "note": "A ready API is not proof that an Android guest is booted.",
     }
 
 
