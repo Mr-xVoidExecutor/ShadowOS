@@ -1,4 +1,4 @@
-name: ShadowOS Vmers Runtime Preflight
+name: ShadowOS Vmers Runtime Verification
 
 on:
   push:
@@ -13,6 +13,7 @@ on:
 
 jobs:
   native-preflight:
+    name: Native fail-closed preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,3 +33,60 @@ jobs:
           cat /tmp/vmers.log
           test "$CODE" -eq 1
           grep -q "BOOT BLOCKED" /tmp/vmers.log
+
+  android-debug-build:
+    name: Build complete Vmers Android source with ShadowOS safety patch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ShadowOS integration
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Vmers upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: Fiki-io/Vmers
+          ref: b91e90b4e1d5968217091fd0e794cad878a72b10
+          path: _vmers_upstream
+
+      - name: Assemble isolated Vmers project
+        run: |
+          mkdir -p runtime/vmers/full_project
+          cp -a _vmers_upstream/core_engine runtime/vmers/full_project/
+          cp -a _vmers_upstream/host_app runtime/vmers/full_project/
+          cp -a runtime/vmers/full_project/host_app/. runtime/vmers/full_project/host_app/
+          cp runtime/vmers/core_engine/main.cpp runtime/vmers/full_project/core_engine/main.cpp
+          cp runtime/vmers/core_engine/vmlink_loader.cpp runtime/vmers/full_project/core_engine/vmlink_loader.cpp
+          cp runtime/vmers/core_engine/vmlink_loader.hpp runtime/vmers/full_project/core_engine/vmlink_loader.hpp
+          cp runtime/vmers/host_app/app/src/main/cpp/native_bridge.cpp runtime/vmers/full_project/host_app/app/src/main/cpp/native_bridge.cpp
+          cp runtime/vmers/host_app/app/src/main/cpp/CMakeLists.txt runtime/vmers/full_project/host_app/app/src/main/cpp/CMakeLists.txt
+          cp runtime/vmers/host_app/app/src/main/java/com/vmers/app/core/VMInstance.kt runtime/vmers/full_project/host_app/app/src/main/java/com/vmers/app/core/VMInstance.kt
+          cp runtime/vmers/host_app/app/src/main/java/com/vmers/app/core/NativeEngine.kt runtime/vmers/full_project/host_app/app/src/main/java/com/vmers/app/core/NativeEngine.kt
+          test -f runtime/vmers/full_project/host_app/gradlew
+          test -f runtime/vmers/full_project/host_app/app/src/main/res/layout/activity_main.xml
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android build dependencies
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.1.10909125"
+
+      - name: Build debug APK
+        working-directory: runtime/vmers/full_project/host_app
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowOS-Vmers-Diagnostic-Debug-APK
+          path: runtime/vmers/full_project/host_app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
