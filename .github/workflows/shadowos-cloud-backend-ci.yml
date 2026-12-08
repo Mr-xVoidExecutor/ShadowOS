@@ -38,9 +38,9 @@ jobs:
         run: |
           for attempt in $(seq 1 24); do
             if curl -fsS https://shadowos-cloud-backend.onrender.com/readyz -o /tmp/shadowos-ready.json; then
-              if python -c 'import json,sys; d=json.load(open("/tmp/shadowos-ready.json")); sys.exit(0 if d.get("durable_token_storage_configured") is True and d.get("durable_token_storage_ready") is True and d.get("token_storage") == "postgres_encrypted" else 1)'; then
+              if python -c 'import json,sys; d=json.load(open("/tmp/shadowos-ready.json")); sys.exit(0 if d.get("durable_token_storage_configured") is True and d.get("durable_token_storage_ready") is True and d.get("token_storage") == "supabase_encrypted" else 1)'; then
                 cat /tmp/shadowos-ready.json
-                echo "Render backend and encrypted Postgres token storage are ready."
+                echo "Render backend and encrypted Supabase token storage are ready."
                 exit 0
               fi
               if python -c 'import json,sys; d=json.load(open("/tmp/shadowos-ready.json")); sys.exit(0 if d.get("durable_token_storage_configured") is not True else 1)'; then
