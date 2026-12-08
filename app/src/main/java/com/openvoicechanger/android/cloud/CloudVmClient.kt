@@ -83,8 +83,7 @@ class CloudVmClient(context: Context) {
             .apply()
     }
 
-    private fun baseUrl(): String = savedBaseUrl().takeIf { it.startsWith("https://") }
-        ?: throw IOException("Configure the HTTPS Cloud API URL first")
+    private fun baseUrl(): String = "https://shadowos-cloud-backend.onrender.com"
 
     private fun token(): String = prefs.getString("api_token_enc", null)?.let(CloudTokenVault::decrypt)
         ?.takeIf { it.isNotBlank() } ?: throw IOException("Configure the ShadowOS API token first")
@@ -133,8 +132,8 @@ class CloudVmClient(context: Context) {
     }
 
     fun status(): CloudVmStatus {
-        val id = instanceId()
-        val json = call("GET", "/api/v1/instances/" + id)
+        val id = "cloud-vm"
+        val json = call("GET", "/api/v1/vm/status")
         val capabilities = json.optJSONObject("capabilities") ?: JSONObject()
         return CloudVmStatus(
             id = json.optString("id", id),
@@ -147,8 +146,8 @@ class CloudVmClient(context: Context) {
         )
     }
 
-    fun start(): JSONObject = call("POST", "/api/v1/instances/" + instanceId() + "/start")
-    fun stop(): JSONObject = call("POST", "/api/v1/instances/" + instanceId() + "/stop")
+    fun start(): JSONObject = call("POST", "/api/v1/vm/start")
+    fun stop(): JSONObject = call("POST", "/api/v1/vm/stop")
 
     fun installApk(apkFile: File): JSONObject {
         if (!apkFile.isFile || !apkFile.name.endsWith(".apk", ignoreCase = true)) {
