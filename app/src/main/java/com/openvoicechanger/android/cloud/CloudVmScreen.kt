@@ -49,6 +49,7 @@ fun CloudVmScreen() {
     var verificationUrl by remember { mutableStateOf("") }
     var userCode by remember { mutableStateOf("") }
     var state by remember { mutableStateOf("Not connected") }
+    var browserUrl by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Connect the ShadowOS cloud runtime.") }
     var busy by remember { mutableStateOf(false) }
     var showToken by remember { mutableStateOf(false) }
@@ -175,6 +176,7 @@ fun CloudVmScreen() {
                             runTask {
                                 val s = withContext(Dispatchers.IO) { client.status() }
                                 state = s.state
+                                browserUrl = s.browserUrl.orEmpty()
                                 "Android: ${s.state} • Boot completed: ${s.androidBootCompleted}"
                             }
                         }, enabled = !busy) { Text("REFRESH") }
@@ -190,6 +192,12 @@ fun CloudVmScreen() {
                                 "Stop requested: ${r.optString("state", "STOPPING")}"
                             }
                         }, enabled = !busy) { Text("STOP") }
+                    }
+                    if (browserUrl.isNotBlank()) {
+                        OutlinedButton(onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(browserUrl))) }
+                                .onFailure { message = "Could not open the Emuly Android display" }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("OPEN ANDROID DISPLAY IN BROWSER") }
                     }
                     Button(onClick = { apkPicker.launch(arrayOf("application/vnd.android.package-archive")) },
                         enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHOOSE APK") }
