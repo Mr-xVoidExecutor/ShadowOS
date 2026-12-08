@@ -153,8 +153,7 @@ def test_emuly_device_signin_is_exchanged_and_persisted(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "durable_token_storage_ready", lambda: True)
     monkeypatch.setattr(main, "EMULY_ENCRYPTION_KEY", main.Fernet.generate_key().decode())
     monkeypatch.setattr(main, "persist_emuly_key", lambda key: setattr(fake, "persisted_key", key))
-    monkeypatch.setattr(main, "_db_connect", lambda: FakeCredentialConnection(key="emk_test-secret"))
-    monkeypatch.setattr(main.Fernet, "decrypt", lambda self, value: b"emk_test-secret")
+    monkeypatch.setattr(main, "read_emuly_key", lambda: "emk_test-secret")
 
     start = client.post("/api/v1/emuly/auth/start", headers=auth())
     assert start.status_code == 200
@@ -174,7 +173,9 @@ def test_emuly_auth_status_reports_missing_durable_storage(monkeypatch):
     fake = FakeEmuly()
     monkeypatch.setattr(main, "PROVIDER", "emuly")
     monkeypatch.setattr(main, "EMULY_CLIENT", fake)
-    monkeypatch.setattr(main, "DATABASE_URL", "")
+    monkeypatch.setattr(main, "SUPABASE_URL", "")
+    monkeypatch.setattr(main, "SUPABASE_ANON_KEY", "")
+    monkeypatch.setattr(main, "SUPABASE_STORAGE_KEY", "")
     monkeypatch.setattr(main, "EMULY_ENCRYPTION_KEY", "")
     response = client.get("/api/v1/emuly/auth/status", headers=auth())
     assert response.status_code == 200
