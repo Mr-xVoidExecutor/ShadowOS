@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
+from fastapi.responses import JSONResponse
+
+APP_NAME = "ShadowOS Cloud VM Control Plane"
+MAX_APK_BYTES = 512 * 1024 * 1024
+COMMAND_TIMEOUT_SECONDS = 20
+
+
+def load_json_env(name: str, default: str) -> dict[str, Any]:
+    try:
+        value = json.loads(os.getenv(name, default))
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"{name} must contain valid JSON") from exc
+    if not isinstance(value, dict):
+        raise RuntimeError(f"{name} must be a JSON object")
+    return value
+
+
+TOKENS = load_json_env("SHADOWOS_API_TOKENS", "{}")
+INSTANCES = load_json_env("SHADOWOS_INSTANCES", "{}")
+
+
+def run_command(args: list[str], timeout: int = COMMAND_TIMEOUT_SECONDS) -> str:
+    try:
+        result = subprocess.run(
+            args, check=False, capture_output=True, text=True, timeout=timeout
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Required host utility is missing: {args[0]}",
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=f"Host command timed out: {args[0]}",
+        ) from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "Host command failed").strip()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"{args[0]} failed: {detail[:500]}",
+        )
+    return result.stdout.strip()
+
+
+def current_user(authorization: str | None = Header(default=None)) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Bearer token required")
+    supplied = authorization[7:]
+    for user_id, token in TOKENS.items():
+        if isinstance(token, str) and hmac.compare_digest(supplied, token):
+            return user_id
+    raise HTTPException(status_code=401, detail="Invalid bearer token")
+
+
+def owned_instance(instance_id: str, user_id: str) -> dict[str, Any]:
+    instance = INSTANCES.get(instance_id)
+    if not isinstance(instance, dict) or instance.get("owner") != user_id:
+        # Do not disclose whether another user's instance exists.
+        raise HTTPException(status_code=404, detail="Instance not found")
+    domain = instance.get("domain")
+    if not isinstance(domain, str) or not domain or any(c.isspace() for c in domain):
+        raise HTTPException(status_code=503, detail="Instance domain is not configured")
+    return instance
+
+
+def guest_booted(adb_serial: str | None) -> bool:
+    if not adb_serial:
+        return False
+    try:
+        state = run_command(["adb", "-s", adb_serial, "get-state"], timeout=8)
+        if state != "device":
+            return False
+        completed = run_command(
+            ["adb", "-s", adb_serial, "shell", "getprop", "sys.boot_completed"],
+            timeout=8,
+        )
+        return completed.strip() == "1"
+    except HTTPException:
+        return False
+
+
+app = FastAPI(title=APP_NAME, version="0.1.0")
+
+
+@app.get("/healthz")
+def healthz() -> dict[str, str]:
+    return {"status": "ok", "service": "shadowos-cloud-backend"}
+
+
+@app.get("/readyz")
+def readyz() -> dict[str, Any]:
+    configured = bool(TOKENS) and bool(INSTANCES)
+    libvirt_socket = Path("/var/run/libvirt/libvirt-sock").exists()
+    return {
+        "status": "ready" if configured and libvirt_socket else "not_configured",
+        "tokens_configured": bool(TOKENS),
+        "instances_configured": bool(INSTANCES),
+        "libvirt_socket_present": libvirt_socket,
+        "note": "A running API is not proof that an Android guest is booted.",
+    }
+
+
+@app.get("/api/v1/instances")
+def list_instances(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    result = []
+    for instance_id, config in INSTANCES.items():
+        if isinstance(config, dict) and config.get("owner") == user_id:
+            result.append({"id": instance_id, **instance_status(instance_id, config)})
+    return {"instances": result}
+
+
+def instance_status(instance_id: str, config: dict[str, Any]) -> dict[str, Any]:
+    domain = config["domain"]
+    state = run_command(["virsh", "domstate", domain]).lower()
+    running = state == "running"
+    serial = config.get("adb_serial")
+    booted = running and guest_booted(serial)
+    return {
+        "state": "ONLINE" if booted else ("BOOTING" if running else "STOPPED"),
+        "hypervisor_state": state,
+        "android_boot_completed": booted,
+        "capabilities": {
+            "apk_install": bool(booted and serial),
+            "display_stream": False,
+            "camera": False,
+            "microphone": False,
+        },
+    }
+
+
+@app.get("/api/v1/instances/{instance_id}")
+def get_instance(
+    instance_id: str, user_id: str = Depends(current_user)
+) -> dict[str, Any]:
+    config = owned_instance(instance_id, user_id)
+    return {"id": instance_id, **instance_status(instance_id, config)}
+
+
+@app.post("/api/v1/instances/{instance_id}/start")
+def start_instance(
+    instance_id: str, user_id: str = Depends(current_user)
+) -> dict[str, Any]:
+    config = owned_instance(instance_id, user_id)
+    run_command(["virsh", "start", config["domain"]])
+    return {"id": instance_id, "state": "BOOTING", "message": "VM start requested"}
+
+
+@app.post("/api/v1/instances/{instance_id}/stop")
+def stop_instance(
+    instance_id: str, user_id: str = Depends(current_user)
+) -> dict[str, Any]:
+    config = owned_instance(instance_id, user_id)
+    run_command(["virsh", "shutdown", config["domain"]])
+    return {
+        "id": instance_id,
+        "state": "STOPPING",
+        "storage": "persistent",
+        "message": "Graceful guest shutdown requested; persistent disk is retained",
+    }
+
+
+@app.post("/api/v1/instances/{instance_id}/apps")
+async def install_apk(
+    instance_id: str,
+    apk: UploadFile = File(...),
+    user_id: str = Depends(current_user),
+) -> dict[str, Any]:
+    config = owned_instance(instance_id, user_id)
+    serial = config.get("adb_serial")
+    if not serial or not guest_booted(serial):
+        raise HTTPException(status_code=409, detail="Android guest is not ONLINE")
+    if not apk.filename or not apk.filename.lower().endswith(".apk"):
+        raise HTTPException(status_code=415, detail="Only .apk files are accepted")
+
+    temp_path: str | None = None
+    total = 0
+    try:
+        with tempfile.NamedTemporaryFile(prefix="shadowos-", suffix=".apk", delete=False) as tmp:
+            temp_path = tmp.name
+            while chunk := await apk.read(1024 * 1024):
+                total += len(chunk)
+                if total > MAX_APK_BYTES:
+                    raise HTTPException(status_code=413, detail="APK exceeds 512 MiB limit")
+                tmp.write(chunk)
+        if total == 0:
+            raise HTTPException(status_code=400, detail="APK file is empty")
+        output = run_command(
+            ["adb", "-s", serial, "install", "-r", temp_path],
+            timeout=180,
+        )
+        if "Success" not in output:
+            raise HTTPException(status_code=502, detail="Guest package installer did not confirm success")
+        return {"id": instance_id, "installed": True, "output": output}
+    finally:
+        if temp_path:
+            Path(temp_path).unlink(missing_ok=True)
+        await apk.close()
+
+
+@app.get("/api/v1/instances/{instance_id}/stream")
+def stream_not_configured(
+    instance_id: str, user_id: str = Depends(current_user)
+) -> JSONResponse:
+    owned_instance(instance_id, user_id)
+    return JSONResponse(
+        status_code=501,
+        content={
+            "state": "NOT_IMPLEMENTED",
+            "detail": "Authenticated WebRTC/display transport is not configured.",
+        },
+    )
