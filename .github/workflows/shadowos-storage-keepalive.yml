@@ -2,7 +2,7 @@ name: ShadowOS durable storage keepalive
 
 on:
   schedule:
-    - cron: "17 4 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:
