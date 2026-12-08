@@ -27,7 +27,13 @@ All instance routes require a bearer token. Instance ownership is checked server
 3. Configure `SHADOWOS_PROVIDER=emuly`, `EMULY_BASE_URL=https://emuly.xyz`, and map the phone to a ShadowOS instance in `SHADOWOS_INSTANCES`. See `.env.example`.
 4. Start the backend with the default Compose file (`docker compose up -d --build`). The Compose file mounts a persistent private volume at `/data` for the Emuly key.
 5. Call `POST /api/v1/emuly/auth/start` with the ShadowOS bearer token. Open the returned `verification_url` and approve the GitHub sign-in. Then call `POST /api/v1/emuly/auth/{session_id}/poll` at the returned interval until it reports `authorized`.
-6. The backend exchanges the device code, stores the resulting key in `/data/emuly.key` with mode 0600, and never returns the key to the client. Check `/readyz`, then use the authenticated ShadowOS instance routes.
+6. The backend exchanges the device code, encrypts the resulting key with Fernet, and stores only ciphertext in PostgreSQL. The key is never returned to the client. Check `/readyz`, then use the authenticated ShadowOS instance routes.
+
+### Render deployment and token durability
+
+The repository's `render.yaml` Blueprint links the backend to the `shadowos-emuly-secrets` PostgreSQL database and generates `SHADOWOS_EMULY_ENCRYPTION_KEY` as a Render secret. The backend encrypts the Emuly agent key before writing it to PostgreSQL, so it survives web-service restarts and redeploys. The encryption key remains in Render environment secrets and must not be rotated unless the stored ciphertext is re-encrypted.
+
+**Free-tier limitation:** Render Free PostgreSQL expires 30 days after creation, has no backups, and is deleted after the 14-day upgrade grace period. This is restart/redeploy-persistent storage, not permanent lifetime storage. Upgrade the database to a paid plan or export/migrate the secret before its expiry to retain it indefinitely.
 
 The device-code and agent-key flow follows Emuly's public `POST /v1/agent/device` and `POST /v1/agent/device/token` endpoints. The Emuly key is not manually generated in the phone page and must never be sent in chat or committed to Git.
 
