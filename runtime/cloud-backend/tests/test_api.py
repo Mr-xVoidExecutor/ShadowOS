@@ -86,6 +86,7 @@ def test_emuly_provider_status_and_lifecycle(monkeypatch):
     fake = FakeEmuly()
     monkeypatch.setattr(main, "PROVIDER", "emuly")
     monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+    main.INSTANCES["alice-vm"]["phone_id"] = "phone-demo"
 
     status_response = client.get("/api/v1/instances/alice-vm", headers=auth())
     assert status_response.status_code == 200
@@ -100,7 +101,8 @@ def test_emuly_provider_status_and_lifecycle(monkeypatch):
     stop_response = client.post("/api/v1/instances/alice-vm/stop", headers=auth())
     assert start_response.status_code == 200
     assert stop_response.status_code == 200
-    assert ("start", "alice-phone") in fake.calls or ("start", "alice-vm") in fake.calls
+    assert ("start", "phone-demo") in fake.calls
+    assert ("stop", "phone-demo") in fake.calls
 
 
 def test_emuly_provider_requires_phone_id(monkeypatch):
