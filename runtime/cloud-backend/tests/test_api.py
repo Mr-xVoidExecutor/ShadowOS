@@ -10,6 +10,7 @@ def auth(token: str = "test-secret") -> dict[str, str]:
 
 
 def setup_function() -> None:
+    main.EMULY_AUTH_SESSIONS.clear()
     main.TOKENS.clear()
     main.TOKENS.update({"alice": "test-secret", "bob": "other-secret"})
     main.INSTANCES.clear()
@@ -61,6 +62,7 @@ def test_stop_is_graceful_and_retains_storage(monkeypatch) -> None:
 class FakeEmuly:
     def __init__(self):
         self.calls = []
+        self.api_key = ""
 
     def get_phone(self, phone_id):
         self.calls.append(("get", phone_id))
