@@ -309,6 +309,10 @@ def vm_start(user_id: str = Depends(current_user)) -> dict[str, Any]:
     instance_id, config = single_owned_instance(user_id)
     if PROVIDER == "emuly":
         assert EMULY_CLIENT is not None
+        if not EMULY_CLIENT.api_key:
+            authorization = start_emuly_auth(user_id)
+            if authorization.get("state") == "approval_required":
+                return {"id": instance_id, "state": "AUTH_REQUIRED", **authorization}
         result = EMULY_CLIENT.start_phone(config["phone_id"])
         return {"id": instance_id, "state": "BOOTING", "provider": "emuly", "provider_result": result}
     run_command(["virsh", "start", config["domain"]])
@@ -339,6 +343,14 @@ def list_instances(user_id: str = Depends(current_user)) -> dict[str, Any]:
 def instance_status(instance_id: str, config: dict[str, Any]) -> dict[str, Any]:
     if PROVIDER == "emuly":
         assert EMULY_CLIENT is not None
+        if not EMULY_CLIENT.api_key:
+            return {
+                "state": "AUTH_REQUIRED",
+                "hypervisor_state": "authorization_required",
+                "android_boot_completed": False,
+                "browser_url": None,
+                "capabilities": {"apk_install": False, "display_stream": False, "camera": False, "microphone": False},
+            }
         phone = EMULY_CLIENT.get_phone(config["phone_id"])
         running = phone.get("state") == "running"
         android_ready = phone.get("android_state") == "ready" or phone.get("android") == "ready"
