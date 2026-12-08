@@ -14,7 +14,7 @@ Run the GitHub Actions workflow **Build xCam Virtual Camera Module**:
 - Download the artifact named `ShadowOS-xCam-Android16-Module`.
 - Extract `app-debug.apk` from the artifact.
 
-The workflow builds the upstream source at a fixed commit so builds do not silently follow upstream changes. The workflow installs the SDK directly with the runner's preinstalled command-line tools; it intentionally avoids the deprecated SDK Manager `tools` package. It uses the upstream Gradle wrapper configuration (Gradle 9.5.0), Java 17 and Android SDK 37.
+The workflow builds the upstream source at a fixed commit so builds do not silently follow upstream changes. The workflow installs the SDK directly with the runner's preinstalled command-line tools; it intentionally avoids the deprecated SDK Manager `tools` package. It uses the upstream Gradle wrapper configuration (Gradle 9.5.0), Java 17 and Android SDK 36 (the Android 16 API level). The upstream Gradle file currently declares compile SDK 37, so CI applies a build-only compile SDK override to 36; the pinned source itself is not modified or redistributed in ShadowOS.
 
 ## Install into Emuly
 
