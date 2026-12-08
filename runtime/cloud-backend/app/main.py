@@ -211,7 +211,7 @@ def start_emuly_auth(user_id: str = Depends(current_user)) -> dict[str, Any]:
         return {"state": "authorized"}
     result = EMULY_CLIENT.start_device_signin()
     device_code = result.get("device_code")
-    verification_url = result.get("verification_uri_complete")
+    verification_url = result.get("verification_uri_complete") or result.get("verification_uri")
     if not isinstance(device_code, str) or not isinstance(verification_url, str):
         raise HTTPException(status_code=502, detail="Emuly returned incomplete device sign-in details")
     session_id = secrets.token_urlsafe(24)
@@ -220,7 +220,18 @@ def start_emuly_auth(user_id: str = Depends(current_user)) -> dict[str, Any]:
     EMULY_AUTH_SESSIONS[session_id] = {"owner": user_id, "device_code": device_code,
         "interval": interval, "expires_at": time.monotonic() + expires_in, "last_poll": 0.0}
     return {"state": "approval_required", "session_id": session_id, "verification_url": verification_url,
-            "interval": interval, "expires_in": expires_in}
+            "user_code": result.get("user_code"), "interval": interval, "expires_in": expires_in}
+
+
+@app.get("/api/v1/emuly/auth/status")
+def emuly_auth_status(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    if PROVIDER != "emuly" or EMULY_CLIENT is None:
+        raise HTTPException(status_code=409, detail="ShadowOS is not configured for Emuly")
+    return {
+        "state": "authorized" if EMULY_CLIENT.api_key else "not_authorized",
+        "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
+        "durable_token_storage_configured": bool(DATABASE_URL and EMULY_ENCRYPTION_KEY),
+    }
 
 
 @app.post("/api/v1/emuly/auth/{session_id}/poll")
