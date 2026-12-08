@@ -77,3 +77,10 @@ Build: `gradle :app:assembleDebug`. The current release line is versionCode 3 / 
 
 
 A KVM/libvirt control-plane service is available in [runtime/cloud-backend](runtime/cloud-backend/README.md). It provides authenticated per-user instance status/start/graceful-stop and APK installation into an already provisioned Android guest. It does not provision a cloud host or claim display/camera/microphone streaming is implemented. See the backend README for host requirements and current limitations.
+
+
+## Virtual Camera (Android 16 guest)
+
+ShadowOS now has a **vCamera** workspace and a pinned build workflow for the guest-side [xCam](https://github.com/hazbu/xCam) LibXposed module. Run [Build xCam Virtual Camera Module](.github/workflows/build-vcamera-module.yml), download the `ShadowOS-xCam-Android16-Module` artifact, extract `app-debug.apk`, then use the vCamera screen to upload it to the running cloud guest.
+
+Installing xCam is not the same as activating it: system-wide Camera1/Camera2 hooks require guest root and a compatible Xposed framework. The current Emuly provider does not expose root/framework installation or system-image controls, so the app reports camera capability honestly and does not claim the hook is active. For a system-level Camera2/CameraX implementation, the documented long-term route is the AOSP Virtual Camera HAL integrated into a custom guest system image. See [runtime/vcamera/README.md](runtime/vcamera/README.md).
