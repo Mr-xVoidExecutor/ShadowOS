@@ -9,6 +9,11 @@ services:
       SHADOWOS_API_TOKENS: ${SHADOWOS_API_TOKENS:?Set SHADOWOS_API_TOKENS}
       SHADOWOS_INSTANCES: ${SHADOWOS_INSTANCES:?Set SHADOWOS_INSTANCES}
       EMULY_BASE_URL: ${EMULY_BASE_URL:-https://emuly.xyz}
-      EMULY_API_KEY: ${EMULY_API_KEY:-}
+      EMULY_TOKEN_FILE: ${EMULY_TOKEN_FILE:-/data/emuly.key}
+    volumes:
+      - shadowos-emuly-secrets:/data
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  shadowos-emuly-secrets:
