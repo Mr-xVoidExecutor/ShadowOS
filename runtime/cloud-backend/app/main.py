@@ -123,6 +123,11 @@ def guest_booted(adb_serial: str | None) -> bool:
 app = FastAPI(title=APP_NAME, version="0.1.0")
 
 
+@app.get("/")
+def root() -> dict[str, str]:
+    return {"service": "ShadowOS Cloud Backend", "health": "/healthz", "readiness": "/readyz"}
+
+
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "shadowos-cloud-backend"}
