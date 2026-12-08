@@ -150,6 +150,7 @@ def test_emuly_device_signin_is_exchanged_and_persisted(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "PROVIDER", "emuly")
     monkeypatch.setattr(main, "EMULY_CLIENT", fake)
     monkeypatch.setattr(main, "durable_token_storage_ready", lambda: True)
+    monkeypatch.setattr(main, "EMULY_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setattr(main, "persist_emuly_key", lambda key: setattr(fake, "persisted_key", key))
     monkeypatch.setattr(main, "_db_connect", lambda: FakeCredentialConnection(key="emk_test-secret"))
     monkeypatch.setattr(main.Fernet, "decrypt", lambda self, value: b"emk_test-secret")
