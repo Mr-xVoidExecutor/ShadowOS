@@ -69,5 +69,11 @@ The native client implements the original backend protocol from `backend/routers
 - The native client is an initial integration and needs device/server latency, audio-route, and long-duration testing. It does not run the RVC AI model on the phone; inference stays on the Python backend.
 
 ## ShadowOS Cloud VM Control Plane
+### Android Dashboard cloud controls
+
+The Android app includes a **Cloud VM** tab. Enter the ShadowOS API URL, instance ID, and bearer token once; the token is encrypted locally with Android Keystore (AES-GCM). From this tab the user can start Emuly device authorization, open the user approval link, poll until authorized, check guest status, start/stop the phone, open its browser display, and upload an APK to the guest. The bearer token is not hard-coded into the APK.
+
+Build: `gradle :app:assembleDebug`. The current release line is versionCode 3 / versionName 2.1.0.
+
 
 A KVM/libvirt control-plane service is available in [runtime/cloud-backend](runtime/cloud-backend/README.md). It provides authenticated per-user instance status/start/graceful-stop and APK installation into an already provisioned Android guest. It does not provision a cloud host or claim display/camera/microphone streaming is implemented. See the backend README for host requirements and current limitations.
