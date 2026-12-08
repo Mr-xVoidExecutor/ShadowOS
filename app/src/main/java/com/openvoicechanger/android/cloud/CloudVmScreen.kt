@@ -127,6 +127,7 @@ fun CloudVmScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("ShadowOS Cloud", style = MaterialTheme.typography.headlineSmall)
             Text("Virtual Android power control", color = MaterialTheme.colorScheme.primary)
+            Text("One-tap power • first Emuly approval is handled automatically", style = MaterialTheme.typography.bodySmall)
         }
         Card(Modifier.fillMaxWidth()) {
             Column(
