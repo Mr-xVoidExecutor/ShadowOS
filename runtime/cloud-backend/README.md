@@ -25,15 +25,17 @@ All instance routes require a bearer token. Instance ownership is checked server
 1. Sign in at [Emuly](https://emuly.xyz) with GitHub and approve its `codespace` permission. The Emuly project documents that it does not request repository access.
 2. Create one Android phone in Emuly yourself. Creating it consumes your GitHub Codespaces allowance. Wait until Android reports ready and copy its phone ID from the phone page/API.
 3. Configure `SHADOWOS_PROVIDER=emuly`, `EMULY_BASE_URL=https://emuly.xyz`, and map the phone to a ShadowOS instance in `SHADOWOS_INSTANCES`. See `.env.example`.
-4. Start the backend with the default Compose file (`docker compose up -d --build`). The Compose file mounts a persistent private volume at `/data` for the Emuly key.
-5. Call `POST /api/v1/emuly/auth/start` with the ShadowOS bearer token. Open the returned `verification_url` and approve the GitHub sign-in. Then call `POST /api/v1/emuly/auth/{session_id}/poll` at the returned interval until it reports `authorized`.
-6. The backend exchanges the device code, encrypts the resulting key with Fernet, and stores only ciphertext in PostgreSQL. The key is never returned to the client. Check `/readyz`, then use the authenticated ShadowOS instance routes.
+4. Provision a durable PostgreSQL database (Supabase Postgres is supported). Use its session-pooler connection URI with SSL enabled; do not use Render Free Postgres for permanent credentials because Render Free Postgres expires after 30 days.
+5. Set `DATABASE_URL` on the Render web service to the database URI and set `SHADOWOS_EMULY_ENCRYPTION_KEY` to a Fernet key generated once. Keep both as Render secrets. The backend creates the `shadowos_emuly_secrets` table on first readiness check.
+6. Deploy the latest commit. Confirm `GET /readyz` reports `durable_token_storage_ready: true`.
+7. From the ShadowOS app's **Cloud VM** tab, save the backend URL, instance ID and ShadowOS bearer token. Tap **START EMULY AUTHORIZATION**, open the returned verification link, and approve the GitHub device sign-in yourself. Return to the app and tap **I APPROVED — CHECK AUTHORIZATION** until it reports authorized.
+8. The backend exchanges the device code, encrypts the resulting Emuly agent key with Fernet, writes only ciphertext to PostgreSQL, and reads it back to verify persistence. The Emuly key is never returned to the Android app. On restart/redeploy, the backend decrypts it from PostgreSQL.
 
 ### Render deployment and token durability
 
-The repository's `render.yaml` Blueprint links the backend to the `shadowos-emuly-secrets` PostgreSQL database and generates `SHADOWOS_EMULY_ENCRYPTION_KEY` as a Render secret. The backend encrypts the Emuly agent key before writing it to PostgreSQL, so it survives web-service restarts and redeploys. The encryption key remains in Render environment secrets and must not be rotated unless the stored ciphertext is re-encrypted.
+The repository's `render.yaml` expects an externally managed `DATABASE_URL` and generates `SHADOWOS_EMULY_ENCRYPTION_KEY` as a Render secret. Do not provision an expiring Render Free database for this secret. A Supabase free project is durable across Render restarts and deploys, but free-tier projects may pause after inactivity; resume the project if paused. For business-critical always-on persistence, use a paid database plan and backups.
 
-**Free-tier limitation:** Render Free PostgreSQL expires 30 days after creation, has no backups, and is deleted after the 14-day upgrade grace period. This is restart/redeploy-persistent storage, not permanent lifetime storage. Upgrade the database to a paid plan or export/migrate the secret before its expiry to retain it indefinitely.
+The device-code and agent-key flow follows Emuly's public `POST /v1/agent/device` and `POST /v1/agent/device/token` endpoints. The Emuly key is not manually generated in the phone page and must never be sent in chat or committed to Git.
 
 The device-code and agent-key flow follows Emuly's public `POST /v1/agent/device` and `POST /v1/agent/device/token` endpoints. The Emuly key is not manually generated in the phone page and must never be sent in chat or committed to Git.
 
@@ -64,7 +66,7 @@ The app should call these routes over HTTPS with the user's bearer token. Treat 
 - An embedded ShadowOS dashboard display/touch stream. Emuly's browser_url is returned as metadata only.
 - Virtual camera and virtual microphone passthrough.
 - Rooted Android 15 guest support on Emuly; Emuly currently runs Android 16.
-- App Vault UI integration and persistent-storage provisioning automation.
+- vCamera/vMic and embedded display/touch transport; APK upload is available in the Cloud VM screen.
 
 The API's ONLINE state is based on guest boot completion, not merely a QEMU PID. Display/camera/microphone capabilities remain false until their transports and guest devices are built and tested.
 
