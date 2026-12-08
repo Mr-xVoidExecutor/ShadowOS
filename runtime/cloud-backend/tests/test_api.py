@@ -87,6 +87,7 @@ class FakeEmuly:
 
 def test_emuly_provider_status_and_lifecycle(monkeypatch):
     fake = FakeEmuly()
+    fake.api_key = "emk_test"
     monkeypatch.setattr(main, "PROVIDER", "emuly")
     monkeypatch.setattr(main, "EMULY_CLIENT", fake)
     main.INSTANCES["alice-vm"]["phone_id"] = "phone-demo"
