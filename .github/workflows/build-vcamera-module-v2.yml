@@ -1,0 +1,70 @@
+name: Build xCam Virtual Camera Module (Android 16)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-vcamera-module-v2.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/build-vcamera-module-v2.yml'
+      - 'runtime/vcamera/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build-xcam:
+    name: Build Android 16 xCam module
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ShadowOS
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned xCam source
+        uses: actions/checkout@v4
+        with:
+          repository: hazbu/xCam
+          ref: c0a8b1d71068e2b2c3a7817b7e89dbff82e826b4
+          path: xcam-source
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android 16 SDK (xCam compile SDK 36)
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.0'
+
+      - name: Align upstream compile SDK with Android 16
+        run: sed -i 's/compileSdk = 37/compileSdk = 36/' xcam-source/app/build.gradle.kts
+
+      - name: Build xCam debug APK
+        run: gradle --no-daemon -p xcam-source :app:assembleDebug
+
+      - name: Verify APK output
+        run: |
+          test -s xcam-source/app/build/outputs/apk/debug/app-debug.apk
+          sha256sum xcam-source/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload xCam module APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowOS-xCam-Android16-Module
+          path: xcam-source/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
