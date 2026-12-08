@@ -60,6 +60,7 @@ jobs:
           cp runtime/vmers/host_app/app/src/main/cpp/CMakeLists.txt runtime/vmers/full_project/host_app/app/src/main/cpp/CMakeLists.txt
           cp runtime/vmers/host_app/app/src/main/java/com/vmers/app/core/VMInstance.kt runtime/vmers/full_project/host_app/app/src/main/java/com/vmers/app/core/VMInstance.kt
           cp runtime/vmers/host_app/app/src/main/java/com/vmers/app/core/NativeEngine.kt runtime/vmers/full_project/host_app/app/src/main/java/com/vmers/app/core/NativeEngine.kt
+          cp runtime/vmers/host_app/app/src/main/java/com/vmers/app/core/CloudVmClient.kt runtime/vmers/full_project/host_app/app/src/main/java/com/vmers/app/core/CloudVmClient.kt
           git apply --directory=runtime/vmers/full_project runtime/vmers/patches/no-blank-display.patch
           test -f runtime/vmers/full_project/host_app/gradlew
           test -f runtime/vmers/full_project/host_app/app/src/main/res/layout/activity_main.xml
