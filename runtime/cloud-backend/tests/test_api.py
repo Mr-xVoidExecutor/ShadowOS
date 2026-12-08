@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from cryptography.fernet import Fernet
 
 from app import main
 
