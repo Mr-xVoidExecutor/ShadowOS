@@ -5,8 +5,11 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
+      SHADOWOS_PROVIDER: ${SHADOWOS_PROVIDER:-libvirt}
       SHADOWOS_API_TOKENS: ${SHADOWOS_API_TOKENS:?Set SHADOWOS_API_TOKENS}
       SHADOWOS_INSTANCES: ${SHADOWOS_INSTANCES:?Set SHADOWOS_INSTANCES}
+      EMULY_BASE_URL: ${EMULY_BASE_URL:-https://emuly.xyz}
+      EMULY_API_KEY: ${EMULY_API_KEY:-}
     volumes:
       - /var/run/libvirt/libvirt-sock:/var/run/libvirt/libvirt-sock
       - /var/run/libvirt/libvirt-sock-ro:/var/run/libvirt/libvirt-sock-ro:ro
