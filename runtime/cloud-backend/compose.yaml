@@ -1,0 +1,14 @@
+services:
+  shadowos-cloud-backend:
+    build: .
+    container_name: shadowos-cloud-backend
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      SHADOWOS_API_TOKENS: ${SHADOWOS_API_TOKENS:?Set SHADOWOS_API_TOKENS}
+      SHADOWOS_INSTANCES: ${SHADOWOS_INSTANCES:?Set SHADOWOS_INSTANCES}
+    volumes:
+      - /var/run/libvirt/libvirt-sock:/var/run/libvirt/libvirt-sock
+      - /var/run/libvirt/libvirt-sock-ro:/var/run/libvirt/libvirt-sock-ro:ro
+    security_opt:
+      - no-new-privileges:true
