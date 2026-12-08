@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -34,8 +36,12 @@ fun CloudVmScreen() {
     val scope = rememberCoroutineScope()
 
     var state by remember { mutableStateOf("CHECKING") }
-    var message by remember { mutableStateOf("Connecting to ShadowOS cloud…") }
+    var message by remember { mutableStateOf("Configure your ShadowOS API token below.") }
     var busy by remember { mutableStateOf(false) }
+    var baseUrl by remember { mutableStateOf(client.savedBaseUrl()) }
+    var instanceId by remember { mutableStateOf(client.savedInstanceId()) }
+    var apiToken by remember { mutableStateOf("") }
+    var configured by remember { mutableStateOf(false) }
 
     fun refresh() {
         if (busy) return
@@ -56,6 +62,21 @@ fun CloudVmScreen() {
                 message = e.message ?: "Could not reach ShadowOS backend."
             } finally {
                 busy = false
+            }
+        }
+    }
+
+    fun saveConfiguration() {
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { client.configure(baseUrl, apiToken, instanceId) }
+                apiToken = ""
+                configured = true
+                message = "API token saved securely on this phone. Checking backend…"
+                refresh()
+            } catch (e: Exception) {
+                state = "ERROR"
+                message = e.message ?: "Could not save cloud configuration."
             }
         }
     }
@@ -131,7 +152,7 @@ fun CloudVmScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("ShadowOS Cloud", style = MaterialTheme.typography.headlineSmall)
             Text("Virtual Android power control", color = MaterialTheme.colorScheme.primary)
-            Text("One-tap power • first Emuly approval is handled automatically", style = MaterialTheme.typography.bodySmall)
+            Text("One-time setup • token encrypted on this phone", style = MaterialTheme.typography.bodySmall)
         }
         Card(Modifier.fillMaxWidth()) {
             Column(
@@ -149,6 +170,40 @@ fun CloudVmScreen() {
                     Text(if (state == "ONLINE" || state == "BOOTING") "OFF" else "ON")
                 }
                 if (busy) CircularProgressIndicator()
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("BACKEND CONFIGURATION", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = baseUrl, onValueChange = { baseUrl = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Cloud API URL") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = instanceId, onValueChange = { instanceId = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Instance ID") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = apiToken, onValueChange = { apiToken = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("ShadowOS API Token") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation()
+                )
+                Button(
+                    onClick = ::saveConfiguration,
+                    enabled = !busy && baseUrl.isNotBlank() && instanceId.isNotBlank() && apiToken.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("SAVE CLOUD CONFIGURATION") }
+                Text(
+                    "The token must match SHADOWOS_API_TOKENS on your ShadowOS Render backend. " +
+                        "It is encrypted using Android Keystore and is never stored in the repository.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
         }
         Text(
