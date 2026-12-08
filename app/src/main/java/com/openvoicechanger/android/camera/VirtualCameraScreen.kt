@@ -59,7 +59,7 @@ fun VirtualCameraScreen() {
             message = "Copying selected APK and uploading it to the cloud guest…"
             var apk: File? = null
             try {
-                apk = withContext(Dispatchers.IO) {
+                val uploadFile = withContext(Dispatchers.IO) {
                     val target = File(context.cacheDir, "shadowos-xcam-module.apk")
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
@@ -67,7 +67,8 @@ fun VirtualCameraScreen() {
                     if (target.length() < 1024L) throw IOException("Selected APK is empty or invalid")
                     target
                 }
-                val result = withContext(Dispatchers.IO) { client.installApk(apk) }
+                apk = uploadFile
+                val result = withContext(Dispatchers.IO) { client.installApk(uploadFile) }
                 message = if (result.optBoolean("installed", true)) {
                     "xCam APK installed in the guest. Activation still requires guest root and a compatible Xposed framework."
                 } else {
