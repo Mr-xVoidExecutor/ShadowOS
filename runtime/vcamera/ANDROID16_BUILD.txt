@@ -1,0 +1,1 @@
+xCam is built against Android 16 API 36. CI applies a build-only compileSdk override because the pinned upstream Gradle file declares an unavailable API 37 SDK package.
