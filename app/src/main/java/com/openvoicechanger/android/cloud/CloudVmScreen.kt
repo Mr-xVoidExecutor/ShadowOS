@@ -120,9 +120,11 @@ fun CloudVmScreen() {
                         runTask {
                             val result = withContext(Dispatchers.IO) { client.emulyAuthorizationStatus() }
                             if (result.optString("state") == "authorized") {
-                                "Emuly is authorized. Token storage: ${result.optString("token_storage")}."
+                                "Emuly authorized • encrypted storage: ${result.optString("token_storage")}."
+                            } else if (!result.optBoolean("durable_token_storage_ready", false)) {
+                                "Durable database is not connected yet. Finish the Supabase PostgreSQL setup before starting Emuly authorization."
                             } else {
-                                "Emuly authorization is still required."
+                                "Emuly authorization is required. Tap START EMULY AUTHORIZATION."
                             }
                         }
                     }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("CHECK AUTHORIZATION STATUS") }
@@ -155,7 +157,7 @@ fun CloudVmScreen() {
                                 if (sessionId.isBlank()) throw IOException("Start authorization first")
                                 val result = withContext(Dispatchers.IO) { client.pollEmulyAuthorization(sessionId) }
                                 when (result.optString("state")) {
-                                    "authorized" -> { sessionId = ""; "Emuly authorization successful. Encrypted credential saved by the backend." }
+                                    "authorized" -> { sessionId = ""; "Emuly authorization successful. Encrypted credential verified in durable PostgreSQL storage." }
                                     else -> "Approval is still pending. Wait for the displayed interval, approve in Emuly, then check again."
                                 }
                             }
