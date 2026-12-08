@@ -1,23 +1,36 @@
 # ShadowOS Cloud Backend — KVM Control Plane
 
-This service is the first cloud-control-plane implementation for ShadowOS. It manages **pre-provisioned** libvirt domains on a Linux host with KVM and can install APKs into an Android guest after Android reports `sys.boot_completed=1`.
+This service is ShadowOS's authenticated cloud control plane. It supports two providers:
 
-It is not a hosted VM provider and does not create compute resources or Android system images. A Linux/KVM server, pre-created Android guest domain, persistent guest disk, and reachable ADB endpoint are required.
+- **Emuly (recommended free test provider):** controls an Android 16 emulator in the user's own GitHub Codespaces allowance through Emuly's documented API. It can list/status/start/stop the phone and install APKs with chunked uploads.
+- **libvirt/KVM:** controls a pre-provisioned Android guest on a Linux KVM host.
+
+Emuly is not an unlimited or always-on free server. GitHub Free includes a limited Codespaces allowance (Emuly currently estimates about 30 hours/month for its 4-core phone); stopped storage also consumes quota and retention applies. The user must approve Emuly's GitHub device sign-in and create a phone. This backend never creates a Codespace automatically.
 
 ## Implemented API
 
 - `GET /healthz` — process health.
 - `GET /readyz` — checks configuration and libvirt socket presence.
 - `GET /api/v1/instances` — lists only instances owned by the authenticated user.
-- `GET /api/v1/instances/{id}` — reports STOPPED, BOOTING, or ONLINE. ONLINE requires both a running libvirt domain and ADB `sys.boot_completed=1`.
-- `POST /api/v1/instances/{id}/start` — starts the configured libvirt domain.
-- `POST /api/v1/instances/{id}/stop` — requests graceful shutdown; it does not delete the persistent disk.
-- `POST /api/v1/instances/{id}/apps` — installs an APK into an ONLINE guest, with a 512 MiB upload cap.
+- `GET /api/v1/instances/{id}` — reports STOPPED, BOOTING, or ONLINE. Emuly mode requires Emuly's Android state to be ready; libvirt mode requires ADB `sys.boot_completed=1`.
+- `POST /api/v1/instances/{id}/start` — starts the mapped Emuly phone or libvirt domain.
+- `POST /api/v1/instances/{id}/stop` — stops the mapped phone/domain while retaining its guest state/storage.
+- `POST /api/v1/instances/{id}/apps` — installs an uploaded APK. Emuly mode uses 4 MiB SHA-256-verified chunks; libvirt mode uses ADB.
 - `GET /api/v1/instances/{id}/stream` — explicitly returns 501 until authenticated display transport is implemented.
 
 All instance routes require a bearer token. Instance ownership is checked server-side and unknown/other-user IDs return the same 404. Commands use argument arrays (never a shell), timeouts, and bounded error messages.
 
-## Configure a KVM host
+## Configure Emuly (free Codespaces-backed Android test runtime)
+
+1. Sign in at [Emuly](https://emuly.xyz) with GitHub and approve its `codespace` permission. The Emuly project documents that it does not request repository access.
+2. Create one Android phone in Emuly yourself. Creating it consumes your GitHub Codespaces allowance. Wait until Android reports ready and copy its phone ID from the phone page/API.
+3. Complete Emuly's agent device sign-in and obtain an `emk_...` key. Store it only in the backend's environment; never in the Android APK or Git repository.
+4. Set `SHADOWOS_PROVIDER=emuly`, `EMULY_BASE_URL=https://emuly.xyz`, `EMULY_API_KEY`, and map each ShadowOS instance to `phone_id` in `SHADOWOS_INSTANCES`. See `.env.example`.
+5. Start the backend and check `/readyz`, then use the authenticated ShadowOS instance routes.
+
+Emuly provides a browser URL for the phone, but this version does **not** embed its screen into ShadowOS's dashboard. The current ShadowOS API reports `display_stream=false`, `camera=false`, and `microphone=false`; vCamera/vMic are not implemented by this provider. Emuly's Android image is Android 16, not the project's earlier Android 15 target, and this integration does not establish guest root. It is a real cloud Android emulator for testing, not yet the final rooted ShadowOS virtual device.
+
+## Configure a self-hosted KVM host
 
 1. Provision a Linux host with hardware virtualization enabled, KVM, libvirt, QEMU, and a compatible Android guest image.
 2. Create a libvirt domain for each user. Attach a persistent qcow2 disk and configure a private ADB endpoint reachable only from this backend host.
@@ -38,9 +51,10 @@ The app should call these routes over HTTPS with the user's bearer token. Treat 
 
 ## Not implemented / not claimed
 
-- Cloud hosting, account registration, billing/quotas, automatic domain/image provisioning.
-- Android 15 guest image creation or successful boot on a production KVM host.
-- WebRTC/display streaming, touch forwarding, virtual camera, virtual microphone.
+- Automatic Emuly account authorization or Codespace creation; the user must approve/sign in and create the phone.
+- An embedded ShadowOS dashboard display/touch stream. Emuly's browser_url is returned as metadata only.
+- Virtual camera and virtual microphone passthrough.
+- Rooted Android 15 guest support on Emuly; Emuly currently runs Android 16.
 - App Vault UI integration and persistent-storage provisioning automation.
 
 The API's ONLINE state is based on guest boot completion, not merely a QEMU PID. Display/camera/microphone capabilities remain false until their transports and guest devices are built and tested.
