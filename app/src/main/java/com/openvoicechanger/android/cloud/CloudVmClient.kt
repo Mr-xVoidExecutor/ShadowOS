@@ -176,7 +176,7 @@ class CloudVmClient(context: Context) {
         }
         val boundary = "ShadowOS-" + java.util.UUID.randomUUID().toString()
         return call("POST", "/api/v1/instances/" + instanceId() + "/apps",
-            "multipart/form-data; boundary=" + boundary) { connection ->
+            "multipart/form-data; boundary=" + boundary, bodyWriter = { connection ->
             connection.setChunkedStreamingMode(1024 * 1024)
             connection.outputStream.use { output ->
                 output.write(("--" + boundary + "\r\n").toByteArray(Charsets.UTF_8))
@@ -187,6 +187,6 @@ class CloudVmClient(context: Context) {
                 output.write(("\r\n--" + boundary + "--\r\n").toByteArray(Charsets.UTF_8))
                 output.flush()
             }
-        }
+        })
     }
 }
