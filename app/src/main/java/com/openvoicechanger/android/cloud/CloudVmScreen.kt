@@ -36,7 +36,7 @@ fun CloudVmScreen() {
     val scope = rememberCoroutineScope()
 
     var state by remember { mutableStateOf("CHECKING") }
-    var message by remember { mutableStateOf("Configure your ShadowOS API token below.") }
+    var message by remember { mutableStateOf("Enter the one-time owner token, then pair this phone securely.") }
     var busy by remember { mutableStateOf(false) }
     var baseUrl by remember { mutableStateOf(client.savedBaseUrl()) }
     var instanceId by remember { mutableStateOf(client.savedInstanceId()) }
@@ -69,10 +69,10 @@ fun CloudVmScreen() {
     fun saveConfiguration() {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { client.configure(baseUrl, apiToken, instanceId) }
+                withContext(Dispatchers.IO) { client.configure(baseUrl, apiToken, instanceId); client.pairDevice(apiToken.trim()) }
                 apiToken = ""
                 configured = true
-                message = "API token saved securely on this phone. Checking backend…"
+                message = "This phone is paired. Its device token is encrypted in Android Keystore."
                 refresh()
             } catch (e: Exception) {
                 state = "ERROR"
@@ -152,7 +152,7 @@ fun CloudVmScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("ShadowOS Cloud", style = MaterialTheme.typography.headlineSmall)
             Text("Virtual Android power control", color = MaterialTheme.colorScheme.primary)
-            Text("One-time setup • token encrypted on this phone", style = MaterialTheme.typography.bodySmall)
+            Text("One-time owner setup • automatic device enrollment", style = MaterialTheme.typography.bodySmall)
         }
         Card(Modifier.fillMaxWidth()) {
             Column(
@@ -177,7 +177,7 @@ fun CloudVmScreen() {
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("BACKEND CONFIGURATION", style = MaterialTheme.typography.titleMedium)
+                Text("PAIR THIS DEVICE", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = baseUrl, onValueChange = { baseUrl = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("Cloud API URL") },
@@ -197,10 +197,9 @@ fun CloudVmScreen() {
                     onClick = ::saveConfiguration,
                     enabled = !busy && baseUrl.isNotBlank() && instanceId.isNotBlank() && apiToken.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("SAVE CLOUD CONFIGURATION") }
+                ) { Text("PAIR DEVICE SECURELY") }
                 Text(
-                    "The token must match SHADOWOS_API_TOKENS on your ShadowOS Render backend. " +
-                        "It is encrypted using Android Keystore and is never stored in the repository.",
+                    "Enter the existing owner API token once. ShadowOS creates a 10-minute single-use pairing code, exchanges it for a device-only token, and stores that token encrypted with Android Keystore. The owner token is not kept after successful pairing.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
