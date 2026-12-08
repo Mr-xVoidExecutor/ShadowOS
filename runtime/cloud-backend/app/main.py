@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-import psycopg
+import httpx
 from cryptography.fernet import Fernet
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
@@ -37,53 +37,49 @@ TOKENS = load_json_env("SHADOWOS_API_TOKENS", "{}")
 INSTANCES = load_json_env("SHADOWOS_INSTANCES", "{}")
 PROVIDER = os.getenv("SHADOWOS_PROVIDER", "libvirt").strip().lower()
 EMULY_TOKEN_FILE = Path(os.getenv("EMULY_TOKEN_FILE", "/data/emuly.key"))
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
+SUPABASE_STORAGE_KEY = os.getenv("SHADOWOS_EMULY_STORAGE_KEY", "").strip()
 EMULY_ENCRYPTION_KEY = os.getenv("SHADOWOS_EMULY_ENCRYPTION_KEY", "").strip()
 
 
-def _db_connect():
-    if not DATABASE_URL:
-        raise RuntimeError("DATABASE_URL is not configured")
-    return psycopg.connect(DATABASE_URL, connect_timeout=8)
+def _supabase_rpc(function_name: str, payload: dict[str, str]) -> Any:
+    if not SUPABASE_URL.startswith("https://") or not SUPABASE_ANON_KEY:
+        raise RuntimeError("Supabase URL and publishable API key are not configured")
+    response = httpx.post(
+        f"{SUPABASE_URL}/rest/v1/rpc/{function_name}",
+        headers={"apikey": SUPABASE_ANON_KEY, "Authorization": f"Bearer {SUPABASE_ANON_KEY}", "Content-Type": "application/json"},
+        json=payload, timeout=12.0,
+    )
+    response.raise_for_status()
+    return response.json()
 
 
-def _ensure_secret_table() -> None:
-    with _db_connect() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS shadowos_emuly_secrets (
-                secret_name TEXT PRIMARY KEY,
-                encrypted_value BYTEA NOT NULL,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
+def _read_encrypted_emuly_key() -> str | None:
+    if not SUPABASE_STORAGE_KEY:
+        raise RuntimeError("SHADOWOS_EMULY_STORAGE_KEY is not configured")
+    value = _supabase_rpc("shadowos_read_secret", {"p_storage_key": SUPABASE_STORAGE_KEY, "p_secret_name": "emuly_agent_key"})
+    return value if isinstance(value, str) and value else None
 
 
 def durable_token_storage_ready() -> bool:
-    if not DATABASE_URL or not EMULY_ENCRYPTION_KEY:
+    if not (SUPABASE_URL.startswith("https://") and SUPABASE_ANON_KEY and SUPABASE_STORAGE_KEY and EMULY_ENCRYPTION_KEY):
         return False
     try:
-        _ensure_secret_table()
+        _read_encrypted_emuly_key()
         return True
     except Exception:
         return False
 
 
 def read_emuly_key() -> str:
-    if DATABASE_URL:
+    if SUPABASE_URL:
         if not EMULY_ENCRYPTION_KEY:
             return ""
         try:
-            _ensure_secret_table()
-            with _db_connect() as conn:
-                row = conn.execute(
-                    "SELECT encrypted_value FROM shadowos_emuly_secrets WHERE secret_name = %s",
-                    ("agent_api_key",),
-                ).fetchone()
-            if not row:
-                return ""
-            return Fernet(EMULY_ENCRYPTION_KEY.encode()).decrypt(bytes(row[0])).decode()
+            encrypted = _read_encrypted_emuly_key()
+            return Fernet(EMULY_ENCRYPTION_KEY.encode()).decrypt(encrypted.encode()).decode() if encrypted else ""
         except Exception:
-            # Never fall back to ephemeral disk when durable storage is configured.
             return ""
     try:
         return EMULY_TOKEN_FILE.read_text(encoding="utf-8").strip()
@@ -96,19 +92,17 @@ EMULY_AUTH_SESSIONS: dict[str, dict[str, Any]] = {}
 
 
 def persist_emuly_key(key: str) -> None:
-    if DATABASE_URL:
+    if SUPABASE_URL:
         if not EMULY_ENCRYPTION_KEY:
-            raise RuntimeError("SHADOWOS_EMULY_ENCRYPTION_KEY is required for database token storage")
-        encrypted = Fernet(EMULY_ENCRYPTION_KEY.encode()).encrypt(key.encode())
-        _ensure_secret_table()
-        with _db_connect() as conn:
-            conn.execute(
-                """INSERT INTO shadowos_emuly_secrets(secret_name, encrypted_value, updated_at)
-                   VALUES (%s, %s, NOW())
-                   ON CONFLICT(secret_name) DO UPDATE
-                   SET encrypted_value = EXCLUDED.encrypted_value, updated_at = NOW()""",
-                ("agent_api_key", encrypted),
-            )
+            raise RuntimeError("SHADOWOS_EMULY_ENCRYPTION_KEY is required for encrypted token storage")
+        encrypted = Fernet(EMULY_ENCRYPTION_KEY.encode()).encrypt(key.encode()).decode()
+        _supabase_rpc("shadowos_store_secret", {
+            "p_storage_key": SUPABASE_STORAGE_KEY,
+            "p_secret_name": "emuly_agent_key",
+            "p_encrypted_value": encrypted,
+        })
+        if read_emuly_key() != key:
+            raise RuntimeError("Stored Emuly credential did not verify")
         return
     EMULY_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
     temporary = EMULY_TOKEN_FILE.with_suffix(".tmp")
@@ -207,8 +201,8 @@ def readyz() -> dict[str, Any]:
         "instances_configured": bool(INSTANCES),
         "libvirt_socket_present": libvirt_socket,
         "provider_credentials_configured": bool(EMULY_CLIENT and EMULY_CLIENT.api_key) if PROVIDER == "emuly" else libvirt_socket,
-        "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
-        "durable_token_storage_configured": bool(DATABASE_URL and EMULY_ENCRYPTION_KEY),
+        "token_storage": "supabase_encrypted" if SUPABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
+        "durable_token_storage_configured": bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_STORAGE_KEY and EMULY_ENCRYPTION_KEY),
         "durable_token_storage_ready": durable_token_storage_ready(),
         "note": "A ready API is not proof that an Android guest is booted.",
     }
@@ -219,7 +213,7 @@ def start_emuly_auth(user_id: str = Depends(current_user)) -> dict[str, Any]:
     if PROVIDER != "emuly" or EMULY_CLIENT is None:
         raise HTTPException(status_code=409, detail="ShadowOS is not configured for Emuly")
     if EMULY_CLIENT.api_key:
-        return {"state": "authorized", "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file"}
+        return {"state": "authorized", "token_storage": "supabase_encrypted" if SUPABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file"}
     # Never complete an agent login into Render's ephemeral filesystem.
     if not durable_token_storage_ready():
         raise HTTPException(status_code=503, detail="Encrypted durable Postgres storage is not configured or reachable")
@@ -243,8 +237,8 @@ def emuly_auth_status(user_id: str = Depends(current_user)) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="ShadowOS is not configured for Emuly")
     return {
         "state": "authorized" if EMULY_CLIENT.api_key else "not_authorized",
-        "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
-        "durable_token_storage_configured": bool(DATABASE_URL and EMULY_ENCRYPTION_KEY),
+        "token_storage": "supabase_encrypted" if SUPABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file",
+        "durable_token_storage_configured": bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_STORAGE_KEY and EMULY_ENCRYPTION_KEY),
         "durable_token_storage_ready": durable_token_storage_ready(),
     }
 
@@ -280,18 +274,13 @@ def poll_emuly_auth(session_id: str, user_id: str = Depends(current_user)) -> di
     try:
         persist_emuly_key(key)
         # Read-after-write verification ensures the key survives process restarts.
-        with _db_connect() as conn:
-            row = conn.execute(
-                "SELECT encrypted_value FROM shadowos_emuly_secrets WHERE secret_name = %s",
-                ("agent_api_key",),
-            ).fetchone()
-        if not row or Fernet(EMULY_ENCRYPTION_KEY.encode()).decrypt(bytes(row[0])).decode() != key:
+        if read_emuly_key() != key:
             raise RuntimeError("Stored Emuly credential did not verify")
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Emuly approved the device but durable token storage failed: {type(exc).__name__}") from exc
     EMULY_CLIENT.api_key = key
     EMULY_AUTH_SESSIONS.clear()
-    return {"state": "authorized", "expires_at": result.get("expires_at"), "token_storage": "postgres_encrypted"}
+    return {"state": "authorized", "expires_at": result.get("expires_at"), "token_storage": "supabase_encrypted"}
 
 
 @app.get("/api/v1/instances")
