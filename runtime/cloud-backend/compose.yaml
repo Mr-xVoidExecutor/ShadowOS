@@ -10,8 +10,5 @@ services:
       SHADOWOS_INSTANCES: ${SHADOWOS_INSTANCES:?Set SHADOWOS_INSTANCES}
       EMULY_BASE_URL: ${EMULY_BASE_URL:-https://emuly.xyz}
       EMULY_API_KEY: ${EMULY_API_KEY:-}
-    volumes:
-      - /var/run/libvirt/libvirt-sock:/var/run/libvirt/libvirt-sock
-      - /var/run/libvirt/libvirt-sock-ro:/var/run/libvirt/libvirt-sock-ro:ro
     security_opt:
       - no-new-privileges:true
