@@ -1,4 +1,4 @@
-name: ShadowOS durable storage keepalive
+name: ShadowOS storage health check
 
 on:
   schedule:
