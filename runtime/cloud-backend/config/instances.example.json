@@ -1,0 +1,7 @@
+{
+  "demo-android-15": {
+    "owner": "replace-with-user-id",
+    "domain": "shadowos-android15-user1",
+    "adb_serial": "127.0.0.1:5555"
+  }
+}
