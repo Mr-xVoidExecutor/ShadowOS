@@ -1,0 +1,1 @@
+CI build workflow is configured to compile the pinned xCam guest module. Android SDK license acceptance is non-interactive; SDK package installation is the authoritative build prerequisite.
