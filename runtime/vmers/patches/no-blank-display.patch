@@ -1,0 +1,47 @@
+--- a/host_app/app/src/main/java/com/vmers/app/ui/MainActivity.kt
++++ b/host_app/app/src/main/java/com/vmers/app/ui/MainActivity.kt
+@@ -51,18 +51,34 @@
+                 }
+
+                 if (!vm.isRunning) {
+-                    val serviceIntent = Intent(this, VMCoreService::class.java)
+-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+-                        startForegroundService(serviceIntent)
+-                    } else {
+-                        startService(serviceIntent)
++                    btnBoot.isEnabled = false
++                    tvStatus.text = "Status: Checking guest runtime..."
++                    thread {
++                        val started = vm.startVM()
++                        runOnUiThread {
++                            btnBoot.isEnabled = true
++                            if (started) {
++                                val serviceIntent = Intent(this, VMCoreService::class.java)
++                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                                    startForegroundService(serviceIntent)
++                                } else {
++                                    startService(serviceIntent)
++                                }
++                                startService(Intent(this, FloatingWindowService::class.java))
++                                startActivity(Intent(this, VMDisplayActivity::class.java))
++                            } else {
++                                tvStatus.text = "Status: Guest boot blocked"
++                                Toast.makeText(
++                                    this,
++                                    "Guest boot blocked: a complete Android VM backend is not configured.",
++                                    Toast.LENGTH_LONG
++                                ).show()
++                            }
++                        }
+                     }
+-                    startService(Intent(this, FloatingWindowService::class.java))
++                } else {
++                    startActivity(Intent(this, VMDisplayActivity::class.java))
+                 }
+-
+-                // Open Display
+-                val displayIntent = Intent(this, VMDisplayActivity::class.java)
+-                startActivity(displayIntent)
+             }
+         }
+
