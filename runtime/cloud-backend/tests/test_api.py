@@ -56,3 +56,55 @@ def test_stop_is_graceful_and_retains_storage(monkeypatch) -> None:
     assert response.status_code == 200
     assert calls == [["virsh", "shutdown", "alice-domain"]]
     assert response.json()["storage"] == "persistent"
+
+
+class FakeEmuly:
+    def __init__(self):
+        self.calls = []
+
+    def get_phone(self, phone_id):
+        self.calls.append(("get", phone_id))
+        return {
+            "id": phone_id, "state": "running", "android_state": "ready",
+            "browser_url": "https://emuly.xyz/app/phones/phone-demo",
+        }
+
+    def start_phone(self, phone_id):
+        self.calls.append(("start", phone_id))
+        return {"status": "starting"}
+
+    def stop_phone(self, phone_id):
+        self.calls.append(("stop", phone_id))
+        return {"status": "stopping"}
+
+    def install_apk(self, phone_id, apk_path):
+        self.calls.append(("install", phone_id))
+        return {"installed": True, "operation_id": "op-demo", "stage": "succeeded"}
+
+
+def test_emuly_provider_status_and_lifecycle(monkeypatch):
+    fake = FakeEmuly()
+    monkeypatch.setattr(main, "PROVIDER", "emuly")
+    monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+
+    status_response = client.get("/api/v1/instances/alice-vm", headers=auth())
+    assert status_response.status_code == 200
+    body = status_response.json()
+    assert body["state"] == "ONLINE"
+    assert body["android_boot_completed"] is True
+    assert body["browser_url"] == "https://emuly.xyz/app/phones/phone-demo"
+    assert body["capabilities"]["camera"] is False
+    assert body["capabilities"]["microphone"] is False
+
+    start_response = client.post("/api/v1/instances/alice-vm/start", headers=auth())
+    stop_response = client.post("/api/v1/instances/alice-vm/stop", headers=auth())
+    assert start_response.status_code == 200
+    assert stop_response.status_code == 200
+    assert ("start", "alice-phone") in fake.calls or ("start", "alice-vm") in fake.calls
+
+
+def test_emuly_provider_requires_phone_id(monkeypatch):
+    monkeypatch.setattr(main, "PROVIDER", "emuly")
+    main.INSTANCES["broken-vm"] = {"owner": "alice", "domain": "unused-domain"}
+    response = client.get("/api/v1/instances/broken-vm", headers=auth())
+    assert response.status_code == 503
