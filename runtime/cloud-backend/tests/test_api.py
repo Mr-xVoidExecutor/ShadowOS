@@ -110,3 +110,49 @@ def test_emuly_provider_requires_phone_id(monkeypatch):
     main.INSTANCES["broken-vm"] = {"owner": "alice", "domain": "unused-domain"}
     response = client.get("/api/v1/instances/broken-vm", headers=auth())
     assert response.status_code == 503
+
+
+
+def test_emuly_device_signin_is_exchanged_and_persisted(monkeypatch, tmp_path):
+    class FakeAuthEmuly(FakeEmuly):
+        def start_device_signin(self):
+            return {
+                "device_code": "private-device-code",
+                "verification_uri_complete": "https://emuly.xyz/link?code=ABCD-1234",
+                "interval": 5,
+                "expires_in": 600,
+            }
+
+        def poll_device_signin(self, device_code):
+            assert device_code == "private-device-code"
+            return {"authorized": True, "key": "emk_test-secret", "expires_at": "later"}
+
+    fake = FakeAuthEmuly()
+    monkeypatch.setattr(main, "PROVIDER", "emuly")
+    monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+    monkeypatch.setattr(main, "persist_emuly_key", lambda key: setattr(fake, "persisted_key", key))
+
+    start = client.post("/api/v1/emuly/auth/start", headers=auth())
+    assert start.status_code == 200
+    body = start.json()
+    assert body["state"] == "approval_required"
+    assert body["verification_url"].startswith("https://emuly.xyz/link?")
+    assert "device_code" not in body
+
+    poll = client.post(f"/api/v1/emuly/auth/{body['session_id']}/poll", headers=auth())
+    assert poll.status_code == 200
+    assert poll.json()["state"] == "authorized"
+    assert fake.api_key == "emk_test-secret"
+    assert fake.persisted_key == "emk_test-secret"
+
+
+def test_emuly_device_signin_session_is_owner_scoped(monkeypatch):
+    fake = FakeEmuly()
+    monkeypatch.setattr(main, "PROVIDER", "emuly")
+    monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+    main.EMULY_AUTH_SESSIONS["alice-session"] = {
+        "owner": "alice", "device_code": "hidden", "interval": 5,
+        "expires_at": 9999999999, "last_poll": 0,
+    }
+    response = client.post("/api/v1/emuly/auth/alice-session/poll", headers=auth("other-secret"))
+    assert response.status_code == 404
