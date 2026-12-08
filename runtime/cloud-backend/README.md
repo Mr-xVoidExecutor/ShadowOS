@@ -24,9 +24,12 @@ All instance routes require a bearer token. Instance ownership is checked server
 
 1. Sign in at [Emuly](https://emuly.xyz) with GitHub and approve its `codespace` permission. The Emuly project documents that it does not request repository access.
 2. Create one Android phone in Emuly yourself. Creating it consumes your GitHub Codespaces allowance. Wait until Android reports ready and copy its phone ID from the phone page/API.
-3. Complete Emuly's agent device sign-in and obtain an `emk_...` key. Store it only in the backend's environment; never in the Android APK or Git repository.
-4. Set `SHADOWOS_PROVIDER=emuly`, `EMULY_BASE_URL=https://emuly.xyz`, `EMULY_API_KEY`, and map each ShadowOS instance to `phone_id` in `SHADOWOS_INSTANCES`. See `.env.example`.
-5. Start the backend with the default Compose file (`docker compose up -d --build`) and check `/readyz`, then use the authenticated ShadowOS instance routes.
+3. Configure `SHADOWOS_PROVIDER=emuly`, `EMULY_BASE_URL=https://emuly.xyz`, and map the phone to a ShadowOS instance in `SHADOWOS_INSTANCES`. See `.env.example`.
+4. Start the backend with the default Compose file (`docker compose up -d --build`). The Compose file mounts a persistent private volume at `/data` for the Emuly key.
+5. Call `POST /api/v1/emuly/auth/start` with the ShadowOS bearer token. Open the returned `verification_url` and approve the GitHub sign-in. Then call `POST /api/v1/emuly/auth/{session_id}/poll` at the returned interval until it reports `authorized`.
+6. The backend exchanges the device code, stores the resulting key in `/data/emuly.key` with mode 0600, and never returns the key to the client. Check `/readyz`, then use the authenticated ShadowOS instance routes.
+
+The device-code and agent-key flow follows Emuly's public `POST /v1/agent/device` and `POST /v1/agent/device/token` endpoints. The Emuly key is not manually generated in the phone page and must never be sent in chat or committed to Git.
 
 Emuly provides a browser URL for the phone, but this version does **not** embed its screen into ShadowOS's dashboard. The current ShadowOS API reports `display_stream=false`, `camera=false`, and `microphone=false`; vCamera/vMic are not implemented by this provider. Emuly's Android image is Android 16, not the project's earlier Android 15 target, and this integration does not establish guest root. It is a real cloud Android emulator for testing, not yet the final rooted ShadowOS virtual device.
 
