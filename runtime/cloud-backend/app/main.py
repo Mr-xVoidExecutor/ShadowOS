@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hmac
+import hashlib
+import re
 import json
 import os
 import subprocess
@@ -9,6 +11,9 @@ import secrets
 import time
 from pathlib import Path
 from typing import Any
+
+import psycopg
+from pydantic import BaseModel
 
 import httpx
 from cryptography.fernet import Fernet
@@ -41,6 +46,37 @@ SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
 SUPABASE_STORAGE_KEY = os.getenv("SHADOWOS_EMULY_STORAGE_KEY", "").strip()
 EMULY_ENCRYPTION_KEY = os.getenv("SHADOWOS_EMULY_ENCRYPTION_KEY", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+DEVICE_PAIRING_CODES: dict[str, dict[str, Any]] = {}
+
+
+class DeviceEnrollmentRequest(BaseModel):
+    pairing_code: str
+    device_id: str
+    device_name: str = "Android device"
+
+
+def _device_db_ready() -> bool:
+    if not DATABASE_URL:
+        return False
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=8) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS shadowos_device_tokens (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), revoked_at TIMESTAMPTZ, UNIQUE(owner_id, device_id))")
+        return True
+    except Exception:
+        return False
+
+
+def _device_token_owner(token: str) -> str | None:
+    if not DATABASE_URL:
+        return None
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=8) as conn:
+            row = conn.execute("SELECT owner_id FROM shadowos_device_tokens WHERE token_hash=%s AND revoked_at IS NULL", (digest,)).fetchone()
+        return row[0] if row else None
+    except Exception:
+        return None
 
 
 def _supabase_rpc(function_name: str, payload: dict[str, str]) -> Any:
@@ -145,6 +181,9 @@ def current_user(authorization: str | None = Header(default=None)) -> str:
     for user_id, token in TOKENS.items():
         if isinstance(token, str) and hmac.compare_digest(supplied, token):
             return user_id
+    enrolled_owner = _device_token_owner(supplied)
+    if enrolled_owner:
+        return enrolled_owner
     raise HTTPException(status_code=401, detail="Invalid bearer token")
 
 
@@ -202,6 +241,38 @@ def root() -> dict[str, str]:
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "shadowos-cloud-backend"}
+
+
+@app.post("/api/v1/devices/pairing-code")
+def create_device_pairing_code(user_id: str = Depends(current_user)) -> dict[str, Any]:
+    if not _device_db_ready():
+        raise HTTPException(status_code=503, detail="Persistent device-token database is not configured or reachable")
+    code = secrets.token_urlsafe(9)
+    DEVICE_PAIRING_CODES[hashlib.sha256(code.encode()).hexdigest()] = {
+        "owner": user_id, "expires_at": time.monotonic() + 600,
+    }
+    return {"pairing_code": code, "expires_in": 600, "single_use": True}
+
+
+@app.post("/api/v1/devices/enroll")
+def enroll_device(request: DeviceEnrollmentRequest) -> dict[str, Any]:
+    code = request.pairing_code.strip()
+    device_id = request.device_id.strip()
+    if not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", device_id):
+        raise HTTPException(status_code=422, detail="Invalid device ID")
+    code_hash = hashlib.sha256(code.encode()).hexdigest()
+    pairing = DEVICE_PAIRING_CODES.pop(code_hash, None)
+    if not pairing or time.monotonic() >= pairing["expires_at"]:
+        raise HTTPException(status_code=401, detail="Pairing code is invalid, expired, or already used")
+    token = secrets.token_urlsafe(48)
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=8) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS shadowos_device_tokens (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), revoked_at TIMESTAMPTZ, UNIQUE(owner_id, device_id))")
+            conn.execute("INSERT INTO shadowos_device_tokens (token_hash, owner_id, device_id, device_name) VALUES (%s, %s, %s, %s) ON CONFLICT(owner_id, device_id) DO UPDATE SET token_hash=EXCLUDED.token_hash, device_name=EXCLUDED.device_name, created_at=now(), revoked_at=NULL", (token_hash, pairing["owner"], device_id, request.device_name[:80]))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Device enrollment storage failed: {type(exc).__name__}") from exc
+    return {"state": "enrolled", "access_token": token, "token_type": "bearer", "device_id": device_id}
 
 
 @app.get("/readyz")
