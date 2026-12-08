@@ -53,7 +53,6 @@ jobs:
           mkdir -p runtime/vmers/full_project
           cp -a _vmers_upstream/core_engine runtime/vmers/full_project/
           cp -a _vmers_upstream/host_app runtime/vmers/full_project/
-          cp -a runtime/vmers/full_project/host_app/. runtime/vmers/full_project/host_app/
           cp runtime/vmers/core_engine/main.cpp runtime/vmers/full_project/core_engine/main.cpp
           cp runtime/vmers/core_engine/vmlink_loader.cpp runtime/vmers/full_project/core_engine/vmlink_loader.cpp
           cp runtime/vmers/core_engine/vmlink_loader.hpp runtime/vmers/full_project/core_engine/vmlink_loader.hpp
