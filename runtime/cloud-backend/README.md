@@ -48,3 +48,5 @@ The API's ONLINE state is based on guest boot completion, not merely a QEMU PID.
 ## CI
 
 The repository workflow `.github/workflows/shadowos-cloud-backend-ci.yml` runs Python compilation and API authorization/lifecycle tests on changes to this directory.
+
+The CI test command uses `python -m pytest` so the service package resolves consistently on GitHub-hosted runners.
