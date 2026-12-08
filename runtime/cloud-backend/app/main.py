@@ -219,7 +219,10 @@ def start_emuly_auth(user_id: str = Depends(current_user)) -> dict[str, Any]:
     if PROVIDER != "emuly" or EMULY_CLIENT is None:
         raise HTTPException(status_code=409, detail="ShadowOS is not configured for Emuly")
     if EMULY_CLIENT.api_key:
-        return {"state": "authorized"}
+        return {"state": "authorized", "token_storage": "postgres_encrypted" if DATABASE_URL and EMULY_ENCRYPTION_KEY else "ephemeral_file"}
+    # Never complete an agent login into Render's ephemeral filesystem.
+    if not durable_token_storage_ready():
+        raise HTTPException(status_code=503, detail="Encrypted durable Postgres storage is not configured or reachable")
     result = EMULY_CLIENT.start_device_signin()
     device_code = result.get("device_code")
     verification_url = result.get("verification_uri_complete") or result.get("verification_uri")
@@ -274,10 +277,21 @@ def poll_emuly_auth(session_id: str, user_id: str = Depends(current_user)) -> di
     key = result.get("key")
     if result.get("authorized") is not True or not isinstance(key, str):
         raise HTTPException(status_code=502, detail="Emuly sign-in returned an unexpected response")
-    persist_emuly_key(key)
+    try:
+        persist_emuly_key(key)
+        # Read-after-write verification ensures the key survives process restarts.
+        with _db_connect() as conn:
+            row = conn.execute(
+                "SELECT encrypted_value FROM shadowos_emuly_secrets WHERE secret_name = %s",
+                ("agent_api_key",),
+            ).fetchone()
+        if not row or Fernet(EMULY_ENCRYPTION_KEY.encode()).decrypt(bytes(row[0])).decode() != key:
+            raise RuntimeError("Stored Emuly credential did not verify")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Emuly approved the device but durable token storage failed: {type(exc).__name__}") from exc
     EMULY_CLIENT.api_key = key
     EMULY_AUTH_SESSIONS.clear()
-    return {"state": "authorized", "expires_at": result.get("expires_at")}
+    return {"state": "authorized", "expires_at": result.get("expires_at"), "token_storage": "postgres_encrypted"}
 
 
 @app.get("/api/v1/instances")
