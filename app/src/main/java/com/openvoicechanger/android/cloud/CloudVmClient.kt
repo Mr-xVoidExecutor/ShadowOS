@@ -123,6 +123,8 @@ class CloudVmClient(context: Context) {
         }
     }
 
+    fun emulyAuthorizationStatus(): JSONObject = call("GET", "/api/v1/emuly/auth/status")
+
     fun startEmulyAuthorization(): JSONObject = call("POST", "/api/v1/emuly/auth/start")
 
     fun pollEmulyAuthorization(sessionId: String): JSONObject {
