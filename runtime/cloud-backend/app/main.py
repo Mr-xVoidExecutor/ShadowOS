@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
 from fastapi.responses import JSONResponse
 
-APP_NAME = "ShadowOS Cloud VM Control Plane"
+APP_NAME = "ShadowOS Cloud VM Control Plane"  # Authenticated KVM/libvirt management API
 MAX_APK_BYTES = 512 * 1024 * 1024
 COMMAND_TIMEOUT_SECONDS = 20
 
