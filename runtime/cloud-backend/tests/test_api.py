@@ -170,6 +170,27 @@ def test_emuly_device_signin_is_exchanged_and_persisted(monkeypatch, tmp_path):
     assert fake.persisted_key == "emk_test-secret"
 
 
+def test_emuly_auth_status_reports_missing_durable_storage(monkeypatch):
+    fake = FakeEmuly()
+    monkeypatch.setattr(main, "PROVIDER", "emuly")
+    monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+    monkeypatch.setattr(main, "DATABASE_URL", "")
+    monkeypatch.setattr(main, "EMULY_ENCRYPTION_KEY", "")
+    response = client.get("/api/v1/emuly/auth/status", headers=auth())
+    assert response.status_code == 200
+    assert response.json()["state"] == "not_authorized"
+    assert response.json()["durable_token_storage_ready"] is False
+
+
+def test_emuly_auth_refuses_to_start_without_durable_storage(monkeypatch):
+    fake = FakeEmuly()
+    monkeypatch.setattr(main, "PROVIDER", "emuly")
+    monkeypatch.setattr(main, "EMULY_CLIENT", fake)
+    monkeypatch.setattr(main, "durable_token_storage_ready", lambda: False)
+    response = client.post("/api/v1/emuly/auth/start", headers=auth())
+    assert response.status_code == 503
+
+
 def test_emuly_device_signin_session_is_owner_scoped(monkeypatch):
     fake = FakeEmuly()
     monkeypatch.setattr(main, "PROVIDER", "emuly")
