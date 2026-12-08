@@ -67,3 +67,7 @@ The native client implements the original backend protocol from `backend/routers
 - Grant the Android microphone permission when prompted.
 - Native real-time audio is currently foreground-only. Keep the app open while testing.
 - The native client is an initial integration and needs device/server latency, audio-route, and long-duration testing. It does not run the RVC AI model on the phone; inference stays on the Python backend.
+
+## ShadowOS Cloud VM Control Plane
+
+A KVM/libvirt control-plane service is available in [runtime/cloud-backend](runtime/cloud-backend/README.md). It provides authenticated per-user instance status/start/graceful-stop and APK installation into an already provisioned Android guest. It does not provision a cloud host or claim display/camera/microphone streaming is implemented. See the backend README for host requirements and current limitations.
