@@ -2,7 +2,7 @@
 
 **Current status: diagnostic / integration foundation, not a bootable Android VM.**
 
-Vmers contains an Android host application, a native C++ preflight engine, ROM import tools, and a Gradle build workflow. This source does **not** include a complete Android virtualization backend. It must not be described or used as a production Android 15 VM until a real guest runtime is integrated and verified.
+This directory contains the Vmers runtime foundation sources, Gradle/CMake configuration, and integration documentation imported into ShadowOS. It is a focused source integration, not a complete mirror of every original Vmers UI/resource file. This source does **not** include a complete Android virtualization backend. It must not be described or used as a production Android 15 VM until a real guest runtime is integrated and verified.
 
 ## What this revision fixes
 
