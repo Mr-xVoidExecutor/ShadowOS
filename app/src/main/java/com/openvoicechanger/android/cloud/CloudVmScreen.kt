@@ -69,7 +69,7 @@ fun CloudVmScreen() {
     fun saveConfiguration() {
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { client.configure(baseUrl, apiToken, instanceId); client.pairDevice(apiToken.trim()) }
+                withContext(Dispatchers.IO) { client.configure(baseUrl, instanceId); client.pairDevice(apiToken.trim()) }
                 apiToken = ""
                 configured = true
                 message = "This phone is paired. Its device token is encrypted in Android Keystore."
