@@ -47,7 +47,7 @@ SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip()
 SUPABASE_STORAGE_KEY = os.getenv("SHADOWOS_EMULY_STORAGE_KEY", "").strip()
 EMULY_ENCRYPTION_KEY = os.getenv("SHADOWOS_EMULY_ENCRYPTION_KEY", "").strip()
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-DEVICE_PAIRING_CODES: dict[str, dict[str, Any]] = {}
+
 
 
 class DeviceEnrollmentRequest(BaseModel):
@@ -62,6 +62,7 @@ def _device_db_ready() -> bool:
     try:
         with psycopg.connect(DATABASE_URL, connect_timeout=8) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS shadowos_device_tokens (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), revoked_at TIMESTAMPTZ, UNIQUE(owner_id, device_id))")
+            conn.execute("CREATE TABLE IF NOT EXISTS shadowos_device_pairing_codes (code_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ)")
         return True
     except Exception:
         return False
@@ -248,9 +249,15 @@ def create_device_pairing_code(user_id: str = Depends(current_user)) -> dict[str
     if not _device_db_ready():
         raise HTTPException(status_code=503, detail="Persistent device-token database is not configured or reachable")
     code = secrets.token_urlsafe(9)
-    DEVICE_PAIRING_CODES[hashlib.sha256(code.encode()).hexdigest()] = {
-        "owner": user_id, "expires_at": time.monotonic() + 600,
-    }
+    code_hash = hashlib.sha256(code.encode()).hexdigest()
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=8) as conn:
+            conn.execute(
+                "INSERT INTO shadowos_device_pairing_codes (code_hash, owner_id, expires_at) VALUES (%s, %s, now() + interval '10 minutes')",
+                (code_hash, user_id),
+            )
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Pairing-code storage failed: {type(exc).__name__}") from exc
     return {"pairing_code": code, "expires_in": 600, "single_use": True}
 
 
@@ -261,15 +268,21 @@ def enroll_device(request: DeviceEnrollmentRequest) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", device_id):
         raise HTTPException(status_code=422, detail="Invalid device ID")
     code_hash = hashlib.sha256(code.encode()).hexdigest()
-    pairing = DEVICE_PAIRING_CODES.pop(code_hash, None)
-    if not pairing or time.monotonic() >= pairing["expires_at"]:
-        raise HTTPException(status_code=401, detail="Pairing code is invalid, expired, or already used")
     token = secrets.token_urlsafe(48)
     token_hash = hashlib.sha256(token.encode()).hexdigest()
     try:
         with psycopg.connect(DATABASE_URL, connect_timeout=8) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS shadowos_device_tokens (token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, device_id TEXT NOT NULL, device_name TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), revoked_at TIMESTAMPTZ, UNIQUE(owner_id, device_id))")
-            conn.execute("INSERT INTO shadowos_device_tokens (token_hash, owner_id, device_id, device_name) VALUES (%s, %s, %s, %s) ON CONFLICT(owner_id, device_id) DO UPDATE SET token_hash=EXCLUDED.token_hash, device_name=EXCLUDED.device_name, created_at=now(), revoked_at=NULL", (token_hash, pairing["owner"], device_id, request.device_name[:80]))
+            conn.execute("CREATE TABLE IF NOT EXISTS shadowos_device_pairing_codes (code_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ)")
+            pairing = conn.execute(
+                "UPDATE shadowos_device_pairing_codes SET used_at=now() WHERE code_hash=%s AND used_at IS NULL AND expires_at>now() RETURNING owner_id",
+                (code_hash,),
+            ).fetchone()
+            if not pairing:
+                raise HTTPException(status_code=401, detail="Pairing code is invalid, expired, or already used")
+            conn.execute("INSERT INTO shadowos_device_tokens (token_hash, owner_id, device_id, device_name) VALUES (%s, %s, %s, %s) ON CONFLICT(owner_id, device_id) DO UPDATE SET token_hash=EXCLUDED.token_hash, device_name=EXCLUDED.device_name, created_at=now(), revoked_at=NULL", (token_hash, pairing[0], device_id, request.device_name[:80]))
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Device enrollment storage failed: {type(exc).__name__}") from exc
     return {"state": "enrolled", "access_token": token, "token_type": "bearer", "device_id": device_id}
