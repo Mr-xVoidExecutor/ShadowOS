@@ -71,14 +71,13 @@ class CloudVmClient(context: Context) {
     fun savedBaseUrl(): String = prefs.getString("base_url", "https://shadowos-cloud-backend.onrender.com") ?: ""
     fun savedInstanceId(): String = prefs.getString("instance_id", "phone-calm-fox") ?: ""
 
-    fun configure(baseUrl: String, apiToken: String, instanceId: String) {
+    fun configure(baseUrl: String, instanceId: String) {
         val normalized = baseUrl.trim().trimEnd('/')
         if (!normalized.startsWith("https://")) throw IOException("Cloud API must use HTTPS")
-        if (apiToken.isBlank()) throw IOException("ShadowOS API token is required")
         if (!instanceId.matches(Regex("[A-Za-z0-9._-]{1,80}"))) throw IOException("Invalid instance ID")
-        val encrypted = CloudTokenVault.encrypt(apiToken.trim())
-        prefs.edit().putString("base_url", normalized)
-            .putString("api_token_enc", encrypted)
+        // Remove any bootstrap/legacy token before pairing; only the enrolled token may remain.
+        prefs.edit().remove("api_token_enc")
+            .putString("base_url", normalized)
             .putString("instance_id", instanceId.trim())
             .apply()
     }
@@ -125,8 +124,9 @@ class CloudVmClient(context: Context) {
 
 
     fun pairDevice(bootstrapToken: String): JSONObject {
+        if (bootstrapToken.isBlank()) throw IOException("ShadowOS owner token is required for pairing")
         val deviceId = prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString()
-        prefs.edit().putString("device_id", deviceId).apply()
+        prefs.edit().remove("api_token_enc").putString("device_id", deviceId).apply()
         val pairing = call("POST", "/api/v1/devices/pairing-code", bearerToken = bootstrapToken)
         val code = pairing.optString("pairing_code")
         if (code.isBlank()) throw IOException("Backend did not issue a pairing code")
