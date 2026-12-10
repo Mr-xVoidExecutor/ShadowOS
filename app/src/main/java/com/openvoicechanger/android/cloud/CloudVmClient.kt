@@ -70,6 +70,7 @@ class CloudVmClient(context: Context) {
 
     fun savedBaseUrl(): String = prefs.getString("base_url", "https://shadowos-cloud-backend.onrender.com") ?: ""
     fun savedInstanceId(): String = prefs.getString("instance_id", "phone-calm-fox") ?: ""
+    fun isPaired(): Boolean = !prefs.getString("api_token_enc", null).isNullOrBlank()
 
     fun configure(baseUrl: String, instanceId: String) {
         val normalized = baseUrl.trim().trimEnd('/')
