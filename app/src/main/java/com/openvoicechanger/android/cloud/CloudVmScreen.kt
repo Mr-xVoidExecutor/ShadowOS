@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,8 +37,8 @@ fun CloudVmScreen() {
     val client = remember { CloudVmClient(context) }
     val scope = rememberCoroutineScope()
 
-    var state by remember { mutableStateOf("CHECKING") }
-    var message by remember { mutableStateOf("Enter the one-time owner token, then pair this phone securely.") }
+    var state by remember { mutableStateOf(if (client.isPaired()) "CHECKING" else "NOT PAIRED") }
+    var message by remember { mutableStateOf(if (client.isPaired()) "Checking the enrolled device connection…" else "Enter the one-time owner token below, then press PAIR DEVICE SECURELY.") }
     var busy by remember { mutableStateOf(false) }
     var baseUrl by remember { mutableStateOf(client.savedBaseUrl()) }
     var instanceId by remember { mutableStateOf(client.savedInstanceId()) }
@@ -138,15 +140,17 @@ fun CloudVmScreen() {
     }
 
     LaunchedEffect(Unit) {
-        refresh()
-        while (true) {
-            delay(15_000L)
+        if (client.isPaired()) {
             refresh()
+            while (true) {
+                delay(15_000L)
+                refresh()
+            }
         }
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -164,7 +168,7 @@ fun CloudVmScreen() {
                 Text(message, style = MaterialTheme.typography.bodyMedium)
                 Button(
                     onClick = ::togglePower,
-                    enabled = !busy && state != "CHECKING" && state != "ERROR",
+                    enabled = !busy && state != "CHECKING" && state != "ERROR" && state != "NOT PAIRED",
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (state == "ONLINE" || state == "BOOTING") "OFF" else "ON")
